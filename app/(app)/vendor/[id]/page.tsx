@@ -306,8 +306,8 @@ export default async function VendorPage({ params }: VendorPageProps) {
   );
   const photos = entries.flatMap((entry) => entryPhotos.get(entry.id) ?? []);
 
-  // A verified vendor's own uploaded photos, badged and slotted between recon
-  // and Google in the strip (see VendorPhotos). Public bucket, so the URLs are
+  // A verified vendor's own uploaded photos, badged and leading the strip,
+  // ahead of recon and Google (see VendorPhotos). Public bucket, so the URLs are
   // resolved here server-side with no network call.
   const vendorPhotos =
     (isVerified &&
@@ -499,8 +499,8 @@ export default async function VendorPage({ params }: VendorPageProps) {
         </div>
       )}
 
-      {/* All photos in ONE strip — recon first, then the verified vendor's own
-          uploads, then Google (badged per tile). Two stacked strips plus the map
+      {/* All photos in ONE strip — the verified vendor's own uploads first, then
+          recon, then Google (badged per tile). Two stacked strips plus the map
           used to fill the whole first screen before any recon was reachable. */}
       {(photos.length > 0 || vendorPhotos.length > 0 || googlePhotos.length > 0) && (
         <div className="mt-4">

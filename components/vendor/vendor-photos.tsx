@@ -14,9 +14,10 @@ import { PhotoLightbox, type LightboxPhoto } from "@/components/vendor/photo-lig
  * a "Google" chip, which is a clearer signal than a row break ever was, and it
  * buys back ~170px.
  *
- * Recon photos lead. They are the differentiated content — evidence a real
- * couple actually went — and most vendors have none, so on the common page this
- * is identical to leading with Google.
+ * A verified vendor's own photos lead, then recon photos, then Google. Recon
+ * photos are the differentiated content — evidence a real couple actually went
+ * — so they come before Google; most vendors have none, so on the common page
+ * this is identical to leading with Google.
  *
  * One strip also means one lightbox sequence: opening any photo now pages
  * through all of them instead of stopping at the row boundary.
@@ -36,7 +37,7 @@ interface VendorPhotosProps {
   googleCredit: string | null;
   /** Photos attached to this vendor's recon entries. */
   reconPhotos: LightboxPhoto[];
-  /** A verified vendor's own uploaded photos (badged), between recon and Google. */
+  /** A verified vendor's own uploaded photos (badged); they lead the strip. */
   vendorPhotos?: LightboxPhoto[];
 }
 
@@ -60,16 +61,18 @@ export function VendorPhotos({
     }),
   );
 
-  // Order: recon photos (community evidence) lead, then the vendor's own
-  // uploads, then Google. Recon stays first on purpose — the page's job is to
-  // get the reader to the recon, and community content should not read as the
-  // vendor's marketing.
+  // Order: a verified vendor's own uploads lead, then recon photos, then
+  // Google. Recon used to lead everywhere; a paying vendor's photos now go
+  // first because they are what the vendor maintains and pays to feature
+  // (Kiara, 2026-12-07). Their "Provided by vendor" badge keeps them from
+  // reading as community evidence. With no verified listing this is
+  // unchanged: recon, then Google.
   //
   // Uploaded photos show their ~600px medium where one exists (migration
   // 0053): the 400px thumb is soft at 240px tall on a 3x screen, and the
   // 1600px full is ten times the bytes. Rows from before it fall back to the
   // thumb until the backfill reaches them.
-  const photos = [...reconPhotos, ...vendorPhotos, ...googlePhotos].map((p) =>
+  const photos = [...vendorPhotos, ...reconPhotos, ...googlePhotos].map((p) =>
     p.medium ? { ...p, thumb: p.medium } : p,
   );
   if (photos.length === 0) return null;
