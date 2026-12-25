@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { BadgeCheck, Store } from "lucide-react";
+import { BadgeCheck, ChartColumn, Store } from "lucide-react";
 
 import { createClient, createServiceRoleClient } from "@/lib/supabase/server";
 import { isAdminUser } from "@/lib/auth/admin";
@@ -304,6 +304,15 @@ export default async function PortalPage() {
         >
           <BadgeCheck className="size-4 shrink-0" />
           Review vendor claims (admin)
+        </Link>
+      )}
+      {isAdmin && (
+        <Link
+          href="/portal/admin/economics"
+          className="flex items-center gap-2 text-sm text-muted-foreground no-underline transition-colors hover:text-foreground"
+        >
+          <ChartColumn className="size-4 shrink-0" />
+          Unit economics (admin)
         </Link>
       )}
     </div>

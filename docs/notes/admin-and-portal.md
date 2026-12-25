@@ -10,6 +10,15 @@ Vendor Verification paid tier a vendor uses to claim and dress up their listing.
 - **Not extended to flagged/removed entries.** The edit surface only appears on the active entries the vendor page lists, and RLS SELECT already hides non-active foreign entries from an admin, so admin editing matches exactly where the existing edit UI lives. Widening to moderation (read/edit flagged) would need SELECT-policy changes too — out of scope for now.
 
 
+### Unit economics (`/portal/admin/economics`, 2026-12-25)
+Admin-only revenue and costs: this month, by month, and cumulative. Same gate as the claims page (404 for a non-admin); linked from `/portal` for admins.
+- **Revenue is read live from Stripe on each load** (`lib/economics/stripe.ts`), from balance transactions, because that one list holds charges, refunds, disputes and the fee Stripe kept. Nothing is mirrored, so a missed webhook cannot make revenue wrong. Stripe fees are counted as a cost automatically.
+- **Every other cost is typed in** to `business_costs` (migration `0054`): once, monthly or yearly. Google Cloud, Google Ads and Meta would each need their own API credentials to import, so none is automated yet.
+- **Cash basis**: a $120 six-month charge is $120 in the month it was charged. Months turn over at midnight Pacific (`BUSINESS_TIME_ZONE`).
+- **No entry is not zero.** An absent entry shows as a dash and a never-used category is named in a notice; a free tier is entered as $0 monthly. If Stripe or the ledger cannot be read, totals are hidden instead of shown wrong.
+- **A price change is two rows**: end the old one, add the new one. Editing the amount would rewrite past months.
+- The maths is `lib/economics/model.ts`, pure, checked by `scripts/test-economics.mjs`.
+
 ## Vendor Verification -- the paid tier (migrations `0042`-`0048`)
 
 **Shipped and deployed.** Merged as PR #57 on 2026-09-13; `/portal` is live in

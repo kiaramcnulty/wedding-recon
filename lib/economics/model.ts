@@ -1,0 +1,242 @@
+/**
+ * The arithmetic of the unit economics dashboard (/portal/admin/economics).
+ *
+ * Pure on purpose: no Stripe client, no database, so
+ * `scripts/test-economics.mjs` can check every rule offline.
+ *
+ * CASH BASIS. Money counts in the month it moved: a $120 six-month
+ * subscription is $120 of revenue in the month it was charged, and a yearly
+ * domain is one charge in its renewal month. Nothing is spread out.
+ *
+ * All money is integer cents. Months are "YYYY-MM" strings, which sort and
+ * compare correctly as text.
+ */
+
+/** Months turn over at midnight here, for both Stripe charges and "now". */
+export const BUSINESS_TIME_ZONE = "America/Los_Angeles";
+
+/** Costs entered by hand. Stripe fees are not here: they come from Stripe. */
+export const COST_CATEGORIES = [
+  { id: "google_ads", label: "Google Ads", ads: true },
+  { id: "meta_ads", label: "Meta Ads", ads: true },
+  { id: "google_apis", label: "Google APIs", ads: false },
+  { id: "supabase", label: "Supabase", ads: false },
+  { id: "vercel", label: "Vercel", ads: false },
+  { id: "email", label: "Email (Resend, Workspace)", ads: false },
+  { id: "domain", label: "Domain", ads: false },
+  { id: "ai", label: "AI (Claude, Anthropic API)", ads: false },
+  { id: "posthog", label: "PostHog", ads: false },
+  { id: "outreach", label: "Vendor outreach tools", ads: false },
+  { id: "other", label: "Other", ads: false },
+] as const;
+
+export type CostCategory = (typeof COST_CATEGORIES)[number]["id"];
+export const CADENCES = ["once", "monthly", "yearly"] as const;
+export type Cadence = (typeof CADENCES)[number];
+
+export interface CostRow {
+  id: string;
+  category: string;
+  amount_cents: number;
+  cadence: Cadence;
+  /** First of the month, "YYYY-MM-01". */
+  start_month: string;
+  end_month: string | null;
+  note: string | null;
+}
+
+/** The part of a Stripe balance transaction the maths needs. */
+export interface StripeTxn {
+  created: number;
+  amount: number;
+  fee: number;
+  reporting_category: string;
+}
+
+export interface StripeSub {
+  created: number;
+  status: string;
+}
+
+export interface MonthRow {
+  month: string;
+  /** Charges minus refunds and disputes, before Stripe fees. */
+  revenue: number;
+  stripeFees: number;
+  /** Only categories with an entry covering this month: absent is not zero. */
+  byCategory: Record<string, number>;
+  costs: number;
+  adSpend: number;
+  net: number;
+  newVendors: number;
+  cumRevenue: number;
+  cumCosts: number;
+  cumNet: number;
+}
+
+export interface Economics {
+  /** Oldest first, no gaps, ending with the current month. */
+  months: MonthRow[];
+  activeVendors: number;
+  totalNewVendors: number;
+  totalAdSpend: number;
+  /** Categories with no entry at all, so the totals may be missing them. */
+  neverEntered: string[];
+}
+
+const monthFormat = new Intl.DateTimeFormat("en-US", {
+  timeZone: BUSINESS_TIME_ZONE,
+  year: "numeric",
+  month: "2-digit",
+});
+
+export function monthOf(date: Date): string {
+  const parts = monthFormat.formatToParts(date);
+  const get = (t: string) => parts.find((p) => p.type === t)!.value;
+  return `${get("year")}-${get("month")}`;
+}
+
+export function addMonths(month: string, n: number): string {
+  const [y, m] = month.split("-").map(Number);
+  const i = y * 12 + (m - 1) + n;
+  return `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}`;
+}
+
+/** What a ledger row costs in a month, or null if it does not apply then. */
+export function costInMonth(row: CostRow, month: string): number | null {
+  const start = row.start_month.slice(0, 7);
+  const end = row.end_month?.slice(0, 7);
+  if (month < start || (end && month > end)) return null;
+  if (row.cadence === "once" && month !== start) return null;
+  if (row.cadence === "yearly" && month.slice(5) !== start.slice(5)) return null;
+  return row.amount_cents;
+}
+
+/** Stripe reporting categories that change what customers paid us. */
+const REVENUE_CATEGORIES = new Set([
+  "charge",
+  "refund",
+  "refund_failure",
+  "partial_capture_reversal",
+  "dispute",
+  "dispute_reversal",
+]);
+/** Charges Stripe bills to the balance on their own, as negative amounts. */
+const FEE_CATEGORIES = new Set(["fee", "network_cost", "tax"]);
+
+/** Checkouts that were started but never paid. */
+const UNPAID_STATUSES = new Set(["incomplete", "incomplete_expired"]);
+
+export function buildEconomics(input: {
+  txns: StripeTxn[];
+  subs: StripeSub[];
+  costs: CostRow[];
+  now: Date;
+}): Economics {
+  const current = monthOf(input.now);
+  const revenue = new Map<string, number>();
+  const fees = new Map<string, number>();
+  const signups = new Map<string, number>();
+  const add = (map: Map<string, number>, month: string, n: number) =>
+    map.set(month, (map.get(month) ?? 0) + n);
+
+  let first = current;
+  for (const t of input.txns) {
+    const month = monthOf(new Date(t.created * 1000));
+    const isRevenue = REVENUE_CATEGORIES.has(t.reporting_category);
+    // Payouts and top-ups only move our own money.
+    const fee =
+      t.fee + (FEE_CATEGORIES.has(t.reporting_category) ? -t.amount : 0);
+    if (isRevenue) add(revenue, month, t.amount);
+    if (fee) add(fees, month, fee);
+    if ((isRevenue || fee) && month < first) first = month;
+  }
+  const paidSubs = input.subs.filter((s) => !UNPAID_STATUSES.has(s.status));
+  for (const s of paidSubs) {
+    const month = monthOf(new Date(s.created * 1000));
+    add(signups, month, 1);
+    if (month < first) first = month;
+  }
+  for (const c of input.costs) {
+    const start = c.start_month.slice(0, 7);
+    if (start < first) first = start;
+  }
+
+  const adIds = new Set<string>(
+    COST_CATEGORIES.filter((c) => c.ads).map((c) => c.id),
+  );
+  const months: MonthRow[] = [];
+  let cumRevenue = 0;
+  let cumCosts = 0;
+  for (let month = first; month <= current; month = addMonths(month, 1)) {
+    const byCategory: Record<string, number> = {};
+    for (const c of input.costs) {
+      const cents = costInMonth(c, month);
+      if (cents !== null)
+        byCategory[c.category] = (byCategory[c.category] ?? 0) + cents;
+    }
+    const stripeFees = fees.get(month) ?? 0;
+    const rev = revenue.get(month) ?? 0;
+    let costs = stripeFees;
+    let adSpend = 0;
+    for (const [id, cents] of Object.entries(byCategory)) {
+      costs += cents;
+      if (adIds.has(id)) adSpend += cents;
+    }
+    cumRevenue += rev;
+    cumCosts += costs;
+    months.push({
+      month,
+      revenue: rev,
+      stripeFees,
+      byCategory,
+      costs,
+      adSpend,
+      net: rev - costs,
+      newVendors: signups.get(month) ?? 0,
+      cumRevenue,
+      cumCosts,
+      cumNet: cumRevenue - cumCosts,
+    });
+  }
+
+  const entered = new Set(input.costs.map((c) => c.category));
+  return {
+    months,
+    activeVendors: input.subs.filter((s) => s.status === "active").length,
+    totalNewVendors: paidSubs.length,
+    totalAdSpend: months.reduce((n, m) => n + m.adSpend, 0),
+    neverEntered: COST_CATEGORIES.filter(
+      (c) => c.id !== "other" && !entered.has(c.id),
+    ).map((c) => c.label),
+  };
+}
+
+/** "$1,234.56" -> 123456. Null for anything that is not a plain amount. */
+export function parseAmount(text: string): number | null {
+  const clean = text.trim().replace(/^\$\s*/, "");
+  if (!/^(\d+|\d{1,3}(,\d{3})+)(\.\d{1,2})?$/.test(clean)) return null;
+  const cents = Math.round(Number(clean.replaceAll(",", "")) * 100);
+  return cents <= 100_000_000 ? cents : null;
+}
+
+export function isMonth(text: string): boolean {
+  return /^20\d\d-(0[1-9]|1[0-2])$/.test(text);
+}
+
+export function formatMoney(cents: number): string {
+  const s = (Math.abs(cents) / 100).toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  return `${cents < 0 ? "−" : ""}$${s}`;
+}
+
+export function formatMonth(month: string, style: "short" | "long" = "short") {
+  const [y, m] = month.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString("en-US", {
+    timeZone: "UTC",
+    month: style,
+    year: "numeric",
+  });
+}
