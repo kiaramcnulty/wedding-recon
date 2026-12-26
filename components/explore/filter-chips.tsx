@@ -59,6 +59,9 @@ function optionLabel(def: FilterDef | undefined, v: string) {
 /** Venues judge capacity on the shared guest count and caterers price per guest. */
 const asksGuests = (type: GuidedType) => !!GUIDED_CONTROLS[type].guests || type === "food";
 
+/** Whether the type has anything to filter on ("Other" does not). */
+export const hasFilters = (type: GuidedType) => filtersForType(type).length > 0;
+
 export function FilterChips({
   type,
   prefs,
@@ -238,14 +241,31 @@ function applyLabel(n: MatchCount) {
   return `Show ${n.confirmed} ${n.confirmed === 1 ? "match" : "matches"}`;
 }
 
-function SheetFooter({ count, onClear, onApply }: { count: MatchCount; onClear: () => void; onApply: () => void }) {
+/** The all-filters sheet's button: plain while the type's vendors load. */
+function resultsLabel(n: MatchCount) {
+  if (!n) return "See results";
+  if (n.confirmed === 0 && n.partial > 0) return `See ${n.partial} partial`;
+  return `See ${n.confirmed} ${n.confirmed === 1 ? "result" : "results"}`;
+}
+
+function SheetFooter({
+  count,
+  label = applyLabel(count),
+  onClear,
+  onApply,
+}: {
+  count: MatchCount;
+  label?: string;
+  onClear: () => void;
+  onApply: () => void;
+}) {
   return (
     <div className="flex items-center gap-3">
       <Button variant="ghost" className="h-11" onClick={onClear}>
         Clear
       </Button>
       <Button className="h-11 flex-1 text-base" onClick={onApply}>
-        {applyLabel(count)}
+        {label}
       </Button>
     </div>
   );
@@ -438,7 +458,11 @@ export function DistanceSlider({
   );
 }
 
-/** The vendor type grid, opened from the type pill in Explore's search bar. */
+/**
+ * The vendor type grid, opened from the type pill in Explore's search bar.
+ * `onType` decides what comes next (Explore opens that type's filters), so a
+ * pick does not call `onClose`.
+ */
 export function TypeSheet({
   open,
   type,
@@ -459,10 +483,7 @@ export function TypeSheet({
             <button
               key={t}
               type="button"
-              onClick={() => {
-                onType(t);
-                onClose();
-              }}
+              onClick={() => onType(t)}
               aria-pressed={t === type}
               className={cn(
                 "flex min-h-11 items-center gap-2 rounded-xl border px-2.5 py-2 text-left text-sm font-medium transition-colors",
@@ -487,7 +508,7 @@ export function TypeSheet({
 
 /**
  * The type's filters as one sheet with one draft, kept until Apply; closing
- * discards it. Explore's More chip opens it with `all`: every filter the type
+ * discards it. Explore's More chip, and picking a type, open it with `all`: every filter the type
  * has, the chips' own first (budget, guests, the default picks and checkboxes)
  * and then Advanced (`advancedDefs`), so all of them can be set in one place
  * (Kiara, 2026-11-28). The journey's preferences step asks the defaults on its
@@ -503,6 +524,7 @@ export function MoreSheet({
   count = () => null,
   onApply,
   onClose,
+  finalFocus,
 }: {
   type: GuidedType;
   initial: GuidedPrefs;
@@ -513,6 +535,8 @@ export function MoreSheet({
   count?: (p: GuidedPrefs, guests: number | undefined) => MatchCount;
   onApply: (p: GuidedPrefs, guests: number | undefined) => void;
   onClose: () => void;
+  /** Where focus goes on close, when the button that opened it is gone. */
+  finalFocus?: React.RefObject<HTMLElement | null>;
 }) {
   const [draft, setDraft] = React.useState<GuidedPrefs>(initial);
   const [guests, setGuests] = React.useState(initialGuests);
@@ -561,10 +585,12 @@ export function MoreSheet({
     <BottomSheet
       open
       onClose={onClose}
-      title={all ? "All filters" : `More ${CATEGORIES[type].label.toLowerCase()} filters`}
+      finalFocus={finalFocus}
+      title={all ? `${CATEGORIES[type].label} filters` : `More ${CATEGORIES[type].label.toLowerCase()} filters`}
       footer={
         <SheetFooter
           count={count(draft, guests)}
+          label={all ? resultsLabel(count(draft, guests)) : undefined}
           onClear={clear}
           onApply={() => !blocked && onApply(draft, guests)}
         />
