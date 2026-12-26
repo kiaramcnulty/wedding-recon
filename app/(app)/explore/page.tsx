@@ -15,7 +15,14 @@ import { ClusterListSheet } from "@/components/map/cluster-list-sheet";
 import { VendorFeed, ViewToggle } from "@/components/map/vendor-feed";
 import { VendorPinPreview } from "@/components/map/vendor-pin-preview";
 import { VerifiedBadge } from "@/components/vendor/verified-badge";
-import { DistanceSlider, FilterChips, TypeSheet, type MatchCount } from "@/components/explore/filter-chips";
+import {
+  DistanceSlider,
+  FilterChips,
+  MoreSheet,
+  TypeSheet,
+  hasFilters,
+  type MatchCount,
+} from "@/components/explore/filter-chips";
 import { useGuidedCandidates } from "@/components/search/use-guided-candidates";
 import {
   ALL_VENDOR_TYPES,
@@ -201,6 +208,9 @@ export default function ExplorePage() {
   // by name (any type: it opens that vendor's card).
   const [searchMode, setSearchMode] = useState<"place" | "vendor" | null>(null);
   const [typeSheetOpen, setTypeSheetOpen] = useState(false);
+  // Every filter of the type just picked in the type grid.
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const typePillRef = useRef<HTMLButtonElement>(null);
   const [flyTo, setFlyTo] = useState<{ lng: number; lat: number; zoom?: number } | null>(null);
   const [searching, setSearching] = useState(false);
   const [userPosition, setUserPosition] = useState<{ lng: number; lat: number } | null>(null);
@@ -773,6 +783,7 @@ export default function ExplorePage() {
               <form onSubmit={handleSearch} className="flex min-w-0 items-center gap-1 px-1.5 py-1.5">
                 {type && (
                   <button
+                    ref={typePillRef}
                     type="button"
                     onClick={() => {
                       if (searchMode) clearSearchBox();
@@ -896,8 +907,36 @@ export default function ExplorePage() {
             </button>
           </div>
         )}
-        {type && (
-          <TypeSheet open={typeSheetOpen} type={type} onType={changeType} onClose={() => setTypeSheetOpen(false)} />
+        {/* Unmounted on a pick, not animated out: the map redraw for the new type
+            stalls the exit animation, leaving the grid behind the filters. */}
+        {type && typeSheetOpen && (
+          <TypeSheet
+            open
+            type={type}
+            onType={(t) => {
+              changeType(t);
+              setTypeSheetOpen(false);
+              setFiltersOpen(hasFilters(t));
+            }}
+            onClose={() => setTypeSheetOpen(false)}
+          />
+        )}
+        {type && filtersOpen && (
+          <MoreSheet
+            all
+            key={type}
+            type={type}
+            initial={prefs}
+            initialGuests={guestCount}
+            count={countFor}
+            onApply={(p, guests) => {
+              changePrefs(p);
+              if (guests !== guestCount) writeGuestCount(guests);
+              setFiltersOpen(false);
+            }}
+            onClose={() => setFiltersOpen(false)}
+            finalFocus={typePillRef}
+          />
         )}
 
         {/* The type's filters, distance, More, and the Map / List toggle. */}

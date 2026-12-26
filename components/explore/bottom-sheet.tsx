@@ -22,6 +22,7 @@ export function BottomSheet({
   footer,
   dim = true,
   initialFocus,
+  finalFocus,
 }: {
   open: boolean;
   onClose: () => void;
@@ -31,6 +32,8 @@ export function BottomSheet({
   dim?: boolean;
   /** The field to focus on open (a sheet with one input). */
   initialFocus?: React.RefObject<HTMLElement | null>;
+  /** Where focus goes on close, when what opened the sheet is gone by then. */
+  finalFocus?: React.RefObject<HTMLElement | null>;
 }) {
   return (
     <DialogPrimitive.Root open={open} onOpenChange={(o) => !o && onClose()}>
@@ -43,6 +46,7 @@ export function BottomSheet({
         />
         <DialogPrimitive.Popup
           initialFocus={initialFocus}
+          finalFocus={finalFocus}
           className="fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[85dvh] w-full max-w-[480px] flex-col rounded-t-3xl bg-popover text-popover-foreground shadow-2xl outline-none duration-200 data-open:animate-in data-open:slide-in-from-bottom-8 data-closed:animate-out data-closed:slide-out-to-bottom-8"
         >
           <div className="flex items-center justify-between gap-3 px-5 pb-2 pt-4">
