@@ -52,6 +52,16 @@ Anonymous browsing is stitched to the account **client-side** (`identifyClient` 
 server side just uses `userId` as the distinct id. Person profiles are
 `identified_only`.
 
+## The Meta pixel is an ad tool, not an analytics source (added 2026-12-27)
+
+`lib/analytics/meta-pixel.ts`, called from `instrumentation-client.ts`. It sends
+Meta one `PageView` per full load of `/`, `/explore`, `/start` or a vendor page,
+in production only, so a campaign can optimize for landing page views. Automatic
+events, client-navigation events and advanced matching are off. Never read
+traffic from it: ad blockers hide it, unlike the proxied PostHog. The privacy
+policy describes this exact scope, so **change both together**. No opt-out
+control on the site, by decision (Kiara, 2026-12-27).
+
 ## Listing exposure events (added 2026-11-11)
 
 Three client events so "do verified listings get more attention?" can be measured
