@@ -4,8 +4,10 @@ import { ChevronLeft } from "lucide-react";
 
 import { CostLedger } from "@/components/portal/economics/cost-ledger";
 import { EconomicsCharts } from "@/components/portal/economics/charts";
+import { StripeRefresh } from "@/components/portal/economics/stripe-refresh";
 import { isAdminUser } from "@/lib/auth/admin";
 import {
+  BUSINESS_TIME_ZONE,
   buildEconomics,
   COST_CATEGORIES,
   formatMoney,
@@ -15,12 +17,15 @@ import {
   type Economics,
   type MonthRow,
 } from "@/lib/economics/model";
-import { loadStripeData } from "@/lib/economics/stripe";
+import {
+  loadCachedStripeData,
+  STRIPE_MAX_AGE_MS,
+} from "@/lib/economics/stripe";
 import { createClient, createServiceRoleClient } from "@/lib/supabase/server";
 
 /**
- * Unit economics, admin-only: revenue and fees live from Stripe, every other
- * cost from the business_costs ledger (0054). Same gate as the claims page:
+ * Unit economics, admin-only: revenue and fees from Stripe (kept for up to 7
+ * days), every other cost from the business_costs ledger (0054). Same gate as the claims page:
  * a non-admin gets a 404. See docs/notes/admin-and-portal.md.
  */
 
@@ -71,7 +76,7 @@ export default async function EconomicsPage() {
   if (!(await isAdminUser(supabase, userId))) notFound();
 
   const [stripe, ledger] = await Promise.all([
-    loadStripeData().catch((e: unknown) => {
+    loadCachedStripeData().catch((e: unknown) => {
       console.error("[economics] Stripe read failed", e);
       return null;
     }),
@@ -108,15 +113,30 @@ export default async function EconomicsPage() {
       <div>
         <h1 className="font-heading text-xl font-semibold">Unit economics</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Money counts in the month it was charged. Revenue is after refunds;
-          Stripe fees are a cost.
+          Each $120 payment counts as $20 a month for six months, after
+          refunds. Costs count in the month they were charged.
         </p>
+        <div className="mt-3">
+          <StripeRefresh
+            fetchedAt={
+              stripe &&
+              new Date(stripe.fetchedAt).toLocaleString("en-US", {
+                timeZone: BUSINESS_TIME_ZONE,
+                dateStyle: "medium",
+                timeStyle: "short",
+              })
+            }
+            stale={
+              !!stripe && now.getTime() - stripe.fetchedAt > STRIPE_MAX_AGE_MS
+            }
+          />
+        </div>
       </div>
 
       {!stripe && (
         <Notice>
           Stripe could not be read, so totals are hidden. Check
-          STRIPE_SECRET_KEY, then reload.
+          STRIPE_SECRET_KEY, then refresh.
         </Notice>
       )}
       {stripe?.testMode && (
@@ -206,7 +226,7 @@ function Summary({ econ }: { econ: Economics }) {
                   )
                 : "—"
             }
-            sub="All-time revenue ÷ all subscriptions"
+            sub="Earned so far ÷ all subscriptions"
           />
           <Tile
             label="Ad spend per new vendor"
@@ -245,6 +265,11 @@ function Statement({ months }: { months: MonthRow[] }) {
       total: current.cumRevenue,
       cell: (m) => m.revenue,
       strong: true,
+    },
+    {
+      label: "Cash collected",
+      total: sum((m) => m.collected),
+      cell: (m) => m.collected,
     },
     ...used.map((c, i) => ({
       label: c.label,

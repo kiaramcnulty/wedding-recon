@@ -1,7 +1,5 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
-
 import { isAdminUser } from "@/lib/auth/admin";
 import {
   CADENCES,
@@ -13,7 +11,6 @@ import { createClient, createServiceRoleClient } from "@/lib/supabase/server";
 
 export type CostResult = { ok: true } | { ok: false; error: string };
 
-const PATH = "/portal/admin/economics";
 const UUID = /^[0-9a-f-]{36}$/i;
 
 /** business_costs is deny-all RLS, so this check is the only gate on it. */
@@ -24,6 +21,9 @@ async function callerIsAdmin(): Promise<boolean> {
   } = await supabase.auth.getUser();
   return isAdminUser(supabase, user?.id);
 }
+
+// These actions do not call revalidatePath: it would also drop the
+// kept Stripe read. The form calls router.refresh() instead.
 
 export async function addCost(input: {
   category: string;
@@ -54,7 +54,6 @@ export async function addCost(input: {
       note: String(input.note).trim().slice(0, 200) || null,
     });
   if (error) return { ok: false, error: error.message };
-  revalidatePath(PATH);
   return { ok: true };
 }
 
@@ -80,7 +79,6 @@ export async function endCost(
           ? "That is before the cost started. Delete it instead."
           : error.message,
     };
-  revalidatePath(PATH);
   return { ok: true };
 }
 
@@ -92,6 +90,5 @@ export async function deleteCost(id: string): Promise<CostResult> {
     .delete()
     .eq("id", id);
   if (error) return { ok: false, error: error.message };
-  revalidatePath(PATH);
   return { ok: true };
 }

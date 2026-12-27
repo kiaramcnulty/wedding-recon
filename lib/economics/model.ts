@@ -4,9 +4,10 @@
  * Pure on purpose: no Stripe client, no database, so
  * `scripts/test-economics.mjs` can check every rule offline.
  *
- * CASH BASIS. Money counts in the month it moved: a $120 six-month
- * subscription is $120 of revenue in the month it was charged, and a yearly
- * domain is one charge in its renewal month. Nothing is spread out.
+ * REVENUE IS SPREAD, COSTS ARE NOT. A $120 payment buys six months, so it is
+ * $20 of revenue in each of six months, starting with the month it was charged
+ * (`collected` keeps the cash figure). A cost counts in the month it was
+ * charged: a yearly domain is one charge in its renewal month.
  *
  * All money is integer cents. Months are "YYYY-MM" strings, which sort and
  * compare correctly as text.
@@ -14,6 +15,9 @@
 
 /** Months turn over at midnight here, for both Stripe charges and "now". */
 export const BUSINESS_TIME_ZONE = "America/Los_Angeles";
+
+/** What one payment covers: the only plan is $120 every 6 months. */
+export const TERM_MONTHS = 6;
 
 /** Costs entered by hand. Stripe fees are not here: they come from Stripe. */
 export const COST_CATEGORIES = [
@@ -51,6 +55,8 @@ export interface StripeTxn {
   amount: number;
   fee: number;
   reporting_category: string;
+  /** The charge this is, or that it refunds or disputes. */
+  charge: string | null;
 }
 
 export interface StripeSub {
@@ -60,8 +66,10 @@ export interface StripeSub {
 
 export interface MonthRow {
   month: string;
-  /** Charges minus refunds and disputes, before Stripe fees. */
+  /** This month's share of payments, after refunds, before Stripe fees. */
   revenue: number;
+  /** Cash: what was charged, less refunds, in the month it moved. */
+  collected: number;
   stripeFees: number;
   /** Only categories with an entry covering this month: absent is not zero. */
   byCategory: Record<string, number>;
@@ -124,6 +132,12 @@ const REVENUE_CATEGORIES = new Set([
 /** Charges Stripe bills to the balance on their own, as negative amounts. */
 const FEE_CATEGORIES = new Set(["fee", "network_cost", "tax"]);
 
+/** Part `i` of `cents` split over a term, so the parts add up exactly. */
+function share(cents: number, i: number): number {
+  const upTo = (n: number) => Math.round((cents * n) / TERM_MONTHS);
+  return upTo(i + 1) - upTo(i);
+}
+
 /** Checkouts that were started but never paid. */
 const UNPAID_STATUSES = new Set(["incomplete", "incomplete_expired"]);
 
@@ -135,10 +149,16 @@ export function buildEconomics(input: {
 }): Economics {
   const current = monthOf(input.now);
   const revenue = new Map<string, number>();
+  const collected = new Map<string, number>();
   const fees = new Map<string, number>();
   const signups = new Map<string, number>();
   const add = (map: Map<string, number>, month: string, n: number) =>
     map.set(month, (map.get(month) ?? 0) + n);
+
+  const chargedIn = new Map<string, string>();
+  for (const t of input.txns)
+    if (t.reporting_category === "charge" && t.charge)
+      chargedIn.set(t.charge, monthOf(new Date(t.created * 1000)));
 
   let first = current;
   for (const t of input.txns) {
@@ -147,7 +167,20 @@ export function buildEconomics(input: {
     // Payouts and top-ups only move our own money.
     const fee =
       t.fee + (FEE_CATEGORIES.has(t.reporting_category) ? -t.amount : 0);
-    if (isRevenue) add(revenue, month, t.amount);
+    if (isRevenue) {
+      add(collected, month, t.amount);
+      // A refund undoes its own charge: the months still to come lose their
+      // share, and the shares already counted come off the refund month.
+      const start = t.charge ? chargedIn.get(t.charge) : undefined;
+      if (start) {
+        for (let i = 0; i < TERM_MONTHS; i++) {
+          const m = addMonths(start, i);
+          add(revenue, m < month ? month : m, share(t.amount, i));
+        }
+      } else {
+        add(revenue, month, t.amount);
+      }
+    }
     if (fee) add(fees, month, fee);
     if ((isRevenue || fee) && month < first) first = month;
   }
@@ -188,6 +221,7 @@ export function buildEconomics(input: {
     months.push({
       month,
       revenue: rev,
+      collected: collected.get(month) ?? 0,
       stripeFees,
       byCategory,
       costs,

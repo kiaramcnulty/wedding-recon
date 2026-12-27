@@ -57,9 +57,9 @@ eq("yearly renews", costInMonth(yearly, "2027-09"), 1000);
 const e = buildEconomics({
   now: new Date("2026-12-25T12:00:00Z"),
   txns: [
-    { created: at("2026-09-19T18:00:00Z"), amount: 12000, fee: 378, reporting_category: "charge" },
-    { created: at("2026-10-05T18:00:00Z"), amount: 12000, fee: 378, reporting_category: "charge" },
-    { created: at("2026-10-06T18:00:00Z"), amount: -12000, fee: 0, reporting_category: "refund" },
+    { created: at("2026-09-19T18:00:00Z"), amount: 12000, fee: 378, reporting_category: "charge", charge: "a" },
+    { created: at("2026-10-05T18:00:00Z"), amount: 12000, fee: 378, reporting_category: "charge", charge: "b" },
+    { created: at("2026-10-06T18:00:00Z"), amount: -12000, fee: 0, reporting_category: "refund", charge: "b" },
     { created: at("2026-10-07T18:00:00Z"), amount: -11244, fee: 0, reporting_category: "payout" },
     { created: at("2026-12-02T18:00:00Z"), amount: -84, fee: 0, reporting_category: "fee" },
   ],
@@ -77,17 +77,37 @@ const e = buildEconomics({
 });
 const by = Object.fromEntries(e.months.map((m) => [m.month, m]));
 eq("months run without gaps from first activity to now", Object.keys(by), ["2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12"]);
-eq("revenue is gross of fees", by["2026-09"].revenue, 12000);
+eq("a $120 payment is $20 a month, before fees", [by["2026-09"].revenue, by["2026-11"].revenue], [2000, 2000]);
 eq("Stripe fees are a cost", by["2026-09"].costs, 378);
-eq("a refund cancels its charge, but not the fee; payouts are ignored", [by["2026-10"].revenue, by["2026-10"].stripeFees], [0, 378]);
+eq("a refund cancels its charge, but not the fee; payouts are ignored", [by["2026-10"].revenue, by["2026-10"].stripeFees], [2000, 378]);
 eq("a separately billed Stripe fee counts", by["2026-12"].stripeFees, 84);
 eq("ad spend is tracked", by["2026-11"].adSpend, 5000);
 eq("a zero entry is present, no entry is absent", [by["2026-12"].byCategory.supabase, "supabase" in by["2026-11"].byCategory], [0, false]);
-eq("cumulative revenue", by["2026-12"].cumRevenue, 12000);
+eq("cash collected keeps the whole payment", [by["2026-09"].collected, by["2026-10"].collected], [12000, 0]);
+eq("cumulative revenue is only what was earned", by["2026-12"].cumRevenue, 8000);
 eq("cumulative costs", by["2026-12"].cumCosts, 7600 + 378 + 378 + 15000 + 84);
 eq("cumulative net equals the sum of monthly nets", by["2026-12"].cumNet, e.months.reduce((n, m) => n + m.net, 0));
 eq("vendors: active, ever paid", [e.activeVendors, e.totalNewVendors], [1, 2]);
 eq("untouched categories are reported", [e.neverEntered.includes("Vercel"), e.neverEntered.includes("Supabase")], [true, false]);
+
+// A refund two months in takes back what was counted and stops the rest
+const r = buildEconomics({
+  now: new Date("2027-04-25T12:00:00Z"),
+  subs: [],
+  costs: [],
+  txns: [
+    { created: at("2026-09-19T18:00:00Z"), amount: 12000, fee: 0, reporting_category: "charge", charge: "a" },
+    { created: at("2026-11-02T18:00:00Z"), amount: -12000, fee: 0, reporting_category: "refund", charge: "a" },
+  ],
+});
+eq("a later refund", r.months.map((m) => m.revenue), [2000, 2000, -4000, 0, 0, 0, 0, 0]);
+const odd = buildEconomics({
+  now: new Date("2027-02-25T12:00:00Z"),
+  subs: [],
+  costs: [],
+  txns: [{ created: at("2026-09-19T18:00:00Z"), amount: 10001, fee: 0, reporting_category: "charge", charge: "a" }],
+});
+eq("an uneven split still adds up", odd.months.at(-1).cumRevenue, 10001);
 
 const empty = buildEconomics({ now: new Date("2026-12-25T12:00:00Z"), txns: [], subs: [], costs: [] });
 eq("no data still gives the current month", [empty.months.length, empty.months[0].net], [1, 0]);
