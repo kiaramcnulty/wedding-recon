@@ -45,6 +45,13 @@ const RING_SOURCE = "search-ring";
 // The brand green (--brand, #1d9e75), not a category color: the ring belongs
 // to the search, whatever type is shown.
 const RING_COLOR = "#1d9e75";
+// Filter matches past the ring: the same pins and cluster bubbles as the
+// results, but gray (the muted image family in pin-images.ts) and well back, so
+// the couple sees what a wider radius would add without mistaking them for
+// results. Their own per-type sources, so they cluster among themselves and
+// never inflate a results bubble.
+const OUTSIDE_ICON_OPACITY = 0.5;
+const OUTSIDE_LABEL_OPACITY = 0.45;
 const DEBOUNCE_MS = 150;
 // PostgREST caps EVERY response at this many rows (Supabase `db-max-rows`), and
 // the RPC's own max_rows argument cannot lift it — ask for 5000 and you still
@@ -126,6 +133,9 @@ async function fetchVendorsInBbox(
 const srcId = (t: VendorType) => `vendors-${t}`;
 const clusterLayerId = (t: VendorType) => `clusters-${t}`;
 const pinLayerId = (t: VendorType) => `pins-${t}`;
+const outSrcId = (t: VendorType) => `outside-${t}`;
+const outClusterLayerId = (t: VendorType) => `outside-clusters-${t}`;
+const outPinLayerId = (t: VendorType) => `outside-pins-${t}`;
 
 const CLUSTER_RADIUS = 50;
 const CLUSTER_MAX_ZOOM = 14;
@@ -480,6 +490,35 @@ function buildFeatureCollectionsByType(
 }
 
 /**
+ * The gray pins past the ring, one collection per type: every held row in
+ * `outside` that is not already a real pin, at its resolved display position.
+ */
+function buildOutsideCollectionsByType(
+  vendors: Vendor[],
+  positions: Map<string, { lng: number; lat: number }>,
+  outside: ReadonlySet<string> | null | undefined,
+  results: ReadonlyMap<string, 0 | 1> | null | undefined,
+): Record<VendorType, GeoJSON.FeatureCollection> {
+  const byType = Object.fromEntries(
+    VENDOR_TYPES.map((t) => [t, { type: "FeatureCollection", features: [] as GeoJSON.Feature[] }]),
+  ) as Record<VendorType, GeoJSON.FeatureCollection>;
+  if (!outside?.size) return byType;
+  for (const v of vendors) {
+    if (!outside.has(v.id) || results?.has(v.id)) continue;
+    const pos = positions.get(v.id);
+    if (!pos) continue;
+    const t = bucketType(v.vendor_type);
+    const approximate = v.approximate ?? isApproximateLocation(v);
+    (byType[t].features as GeoJSON.Feature[]).push({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [pos.lng, pos.lat] },
+      properties: { id: v.id, name: v.name, icon: pinImageId(t, approximate, false, true) },
+    });
+  }
+  return byType;
+}
+
+/**
  * Emitted when a cluster pin is tapped: the vendors it contains plus the map
  * view at tap time, so the caller can reopen the same view after a round trip to
  * a vendor page.
@@ -633,6 +672,12 @@ interface VendorMapProps {
    * not filter anything (pass `results` for that).
    */
   ring?: { lng: number; lat: number; miles: number } | null;
+  /**
+   * Vendor ids to draw as faded gray dots under the pins (filter matches past
+   * the ring). Display only: not counted, not in any feed. A tap still opens
+   * the vendor, so the caller can promote it to a real pin.
+   */
+  outside?: ReadonlySet<string> | null;
 }
 
 export function VendorMap({
@@ -651,6 +696,7 @@ export function VendorMap({
   onVendorsChange,
   results,
   ring,
+  outside,
 }: VendorMapProps) {
   const router = useRouter();
   // Latest onClusterOpen, callable from the run-once init effect's handlers.
@@ -676,6 +722,7 @@ export function VendorMap({
   // Latest caller-ranked result set and ring, same reason.
   const resultsRef = useRef(results);
   const ringRef = useRef(ring);
+  const outsideRef = useRef(outside);
   const containerRef = useRef<HTMLDivElement>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const mapRef = useRef<any>(null);
@@ -1023,6 +1070,15 @@ export function VendorMap({
       for (const t of VENDOR_TYPES) {
         map.getSource(srcId(t))?.setData(byType[t]);
       }
+      const outByType = buildOutsideCollectionsByType(
+        vendors,
+        positions,
+        outsideRef.current,
+        resultsRef.current,
+      );
+      for (const t of VENDOR_TYPES) {
+        map.getSource(outSrcId(t))?.setData(outByType[t]);
+      }
       // Retain the rows behind the pins so the on-screen list can be recomputed
       // on any move without going back to the network.
       vendorsRef.current = vendors;
@@ -1071,6 +1127,9 @@ export function VendorMap({
       if (map.getLayer(clusterLayerId(t))) {
         map.setLayoutProperty(clusterLayerId(t), "visibility", visibility);
       }
+      for (const layer of [outPinLayerId(t), outClusterLayerId(t)]) {
+        if (map.getLayer(layer)) map.setLayoutProperty(layer, "visibility", visibility);
+      }
     }
   }, []);
 
@@ -1101,8 +1160,9 @@ export function VendorMap({
   // A new result set rebuilds the sources from the rows in hand, no network.
   useEffect(() => {
     resultsRef.current = results;
+    outsideRef.current = outside;
     if (vendorsRef.current.length) applyVendors(vendorsRef.current);
-  }, [results, applyVendors]);
+  }, [results, outside, applyVendors]);
 
   // Redraw the ring when it changes. A no-op until the load handler has added
   // its source, which then draws the latest value itself.
@@ -1302,6 +1362,116 @@ export function VendorMap({
           source: RING_SOURCE,
           paint: { "line-color": RING_COLOR, "line-width": 1.5, "line-opacity": 0.6 },
         });
+
+        // Matches past the ring, under the real pins: the same pin + cluster
+        // layers as the results, drawn with the muted (gray) images and faded.
+        // Filled by applyVendors.
+        for (const t of VENDOR_TYPES) {
+          map.addSource(outSrcId(t), {
+            type: "geojson",
+            data: EMPTY_FC,
+            cluster: true,
+            clusterRadius: CLUSTER_RADIUS,
+            clusterMaxZoom: CLUSTER_MAX_ZOOM,
+          });
+          map.addLayer({
+            id: outPinLayerId(t),
+            type: "symbol",
+            source: outSrcId(t),
+            filter: ["!", ["has", "point_count"]],
+            layout: {
+              "icon-image": ["get", "icon"],
+              "icon-allow-overlap": true,
+              "icon-ignore-placement": true,
+              "text-field": ["step", ["zoom"], "", LABEL_MIN_ZOOM, ["get", "name"]],
+              "text-size": LABEL_SIZE,
+              "text-offset": LABEL_OFFSET,
+              "text-font": ["Noto Sans Regular"],
+              "text-anchor": "top",
+              "text-max-width": 9,
+              "text-padding": 2,
+              "text-optional": true,
+            },
+            paint: {
+              "text-color": "#6b7280",
+              "text-halo-color": "#ffffff",
+              "text-halo-width": 1.5,
+              "text-halo-blur": 0.5,
+              "icon-opacity": OUTSIDE_ICON_OPACITY,
+              "text-opacity": OUTSIDE_LABEL_OPACITY,
+            },
+          });
+          const off = CLUSTER_OFFSET[t];
+          map.addLayer({
+            id: outClusterLayerId(t),
+            type: "symbol",
+            source: outSrcId(t),
+            filter: ["has", "point_count"],
+            layout: {
+              "icon-image": clusterImageId(t, true),
+              "icon-size": ["step", ["get", "point_count"], 1, 10, 1.15, 25, 1.3],
+              "icon-allow-overlap": true,
+              "icon-ignore-placement": true,
+              "text-field": ["get", "point_count_abbreviated"],
+              "text-font": ["Noto Sans Regular"],
+              "text-size": ["step", ["get", "point_count"], 13, 10, 15, 25, 17],
+              "text-offset": [0, 0.6],
+              "text-allow-overlap": true,
+              "text-ignore-placement": true,
+            },
+            paint: {
+              "text-color": "#ffffff",
+              "text-halo-color": "rgba(0,0,0,0.25)",
+              "text-halo-width": 1,
+              "icon-opacity": OUTSIDE_ICON_OPACITY,
+              "text-opacity": OUTSIDE_ICON_OPACITY,
+              "icon-translate": off,
+              "text-translate": off,
+            },
+          });
+
+          // A real pin or bubble drawn on top wins the tap.
+          const onResults = (point: import("maplibre-gl").PointLike) =>
+            map.queryRenderedFeatures(point, {
+              layers: VENDOR_TYPES.flatMap((u) => [pinLayerId(u), clusterLayerId(u)]).filter((l) =>
+                map.getLayer(l),
+              ),
+            }).length > 0;
+
+          // A gray bubble zooms in rather than opening the results list: these
+          // are not results, and the list would present them as if they were.
+          map.on("click", outClusterLayerId(t), (e) => {
+            if (onResults(e.point)) return;
+            const feature = e.features?.[0];
+            if (!feature) return;
+            const src = map.getSource(outSrcId(t)) as import("maplibre-gl").GeoJSONSource;
+            src.getClusterExpansionZoom(feature.properties?.cluster_id).then((zoom) => {
+              const [lng, lat] = (feature.geometry as GeoJSON.Point).coordinates;
+              map.easeTo({ center: [lng, lat], zoom });
+            });
+          });
+          // A gray pin opens its card like any pin; the caller then promotes it
+          // to a real one.
+          map.on("click", outPinLayerId(t), (e) => {
+            if (onResults(e.point)) return;
+            const id = e.features?.[0]?.properties?.id;
+            if (typeof id !== "string") return;
+            const onOpen = onVendorOpenRef.current;
+            if (!onOpen) {
+              router.push(`/vendor/${id}`);
+              return;
+            }
+            onOpen({ id, vendorType: t });
+          });
+          for (const layer of [outPinLayerId(t), outClusterLayerId(t)]) {
+            map.on("mouseenter", layer, () => {
+              map.getCanvas().style.cursor = "pointer";
+            });
+            map.on("mouseleave", layer, () => {
+              map.getCanvas().style.cursor = "";
+            });
+          }
+        }
 
         // Individual vendor pins (added first so cluster bubbles sit on top).
         // From LABEL_MIN_ZOOM up each pin also carries its vendor's name beneath
@@ -1549,6 +1719,8 @@ export function VendorMap({
           const layers = [
             ...VENDOR_TYPES.map(pinLayerId),
             ...VENDOR_TYPES.map(clusterLayerId),
+            ...VENDOR_TYPES.map(outPinLayerId),
+            ...VENDOR_TYPES.map(outClusterLayerId),
           ].filter((l) => map.getLayer(l));
           if (map.queryRenderedFeatures(e.point, { layers }).length === 0) {
             onTap();

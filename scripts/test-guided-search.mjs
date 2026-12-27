@@ -130,6 +130,14 @@ console.log("radius ladder");
 
   r = runGuidedSearch([1, 2, 30, 31, 32, 33].map(at), "venue", sel, DENVER, { mode: "manual", miles: 10 });
   eq("manual 10 miles is honoured, not widened", [r.radiusMiles, r.confirmedCount, r.expanded], [10, 2, false]);
+  eq("matches past the ring are returned as outside, not ranked", [r.outside.length, r.ranked.length], [4, 2]);
+
+  const priced = vendor("venue", north(DENVER, 30), pkg(50000)); // over budget: ruled out
+  r = runGuidedSearch([at(1), at(30), priced], "venue", sel, DENVER, { mode: "manual", miles: 10 });
+  eq("a vendor the filters rule out is not drawn outside the ring", r.outside.length, 1);
+
+  r = runGuidedSearch([at(1), at(40), at(70)], "venue", sel, DENVER, { mode: "manual", miles: 10 });
+  eq("outside stops at the largest radius allowed", r.outside.length, 1);
 
   // Photographers anchored at Vail: the Denver ones are 74 miles away.
   const psel = guidedSelection("photos", { budget: 5000 });
