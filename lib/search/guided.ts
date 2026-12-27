@@ -446,6 +446,13 @@ export interface GuidedResult {
   radiusMiles: number;
   /** The automatic radius widened past the first step. */
   expanded: boolean;
+  /**
+   * Vendors that pass the filters but sit past the ring (and within the
+   * largest radius allowed): drawn on the map as faded gray dots so the couple
+   * can see what widening the radius would add.
+   * Never counted, never listed.
+   */
+  outside: string[];
 }
 
 export type RadiusSetting = { mode: "auto" } | { mode: "manual"; miles: number };
@@ -519,6 +526,9 @@ export function runGuidedSearch(
     partialCount: ranked.length - confirmedCount,
     radiusMiles,
     expanded: radius.mode === "auto" && radiusMiles > ladder[0],
+    // Capped at the slider top: the candidate box is square, so its corners
+    // hold vendors no radius could ever reach.
+    outside: scored.filter((s) => s.miles > radiusMiles && s.miles <= maxRadius(type)).map((s) => s.id),
   };
 }
 

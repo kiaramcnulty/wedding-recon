@@ -375,6 +375,14 @@ export default function ExplorePage() {
     if (pin && !m.has(pin.id)) m.set(pin.id, 1);
     return m;
   }, [result, pin]);
+  // Filter matches past the ring, drawn as faded gray dots: what a wider
+  // radius would add. The open card's vendor is a real pin, not a dot.
+  const outside = useMemo(() => {
+    if (!result) return null;
+    const s = new Set(result.outside);
+    if (pin) s.delete(pin.id);
+    return s;
+  }, [result, pin]);
   const ring = useMemo(
     () => (anchorPoint && result ? { ...anchorPoint, miles: result.radiusMiles } : null),
     [anchorPoint, result],
@@ -729,6 +737,7 @@ export default function ExplorePage() {
           initialView={initialView}
           selectedTypes={selectedTypes}
           results={results}
+          outside={outside}
           ring={ring}
         />
       </div>
