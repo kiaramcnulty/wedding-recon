@@ -5,19 +5,25 @@ import { RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { useRefresh } from "./use-refresh";
 
 /**
- * When the Stripe numbers were fetched, and a button to fetch them again. With
- * `stale` it fetches by itself on open. The page reloads once Stripe answers;
- * if Stripe is down, the old numbers stay.
+ * When Stripe and the email receipts were last fetched, and a button to fetch
+ * both again. With `stale` it fetches by itself on open. The page reloads once
+ * Stripe answers; if Stripe is down, the old numbers stay.
  */
-export function StripeRefresh({
-  fetchedAt,
+export function RefreshBar({
+  stripeAt,
+  receiptsAt,
+  withReceipts,
   stale,
 }: {
-  fetchedAt: string | null;
+  stripeAt: string | null;
+  receiptsAt: string | null;
+  withReceipts: boolean;
   stale: boolean;
 }) {
+  const refresh = useRefresh();
   const [pending, setPending] = React.useState(stale);
 
   const run = React.useCallback(async () => {
@@ -29,8 +35,14 @@ export function StripeRefresh({
       return;
     }
     setPending(false);
-    toast.error("Stripe could not be reached. Try again in a bit.");
-  }, []);
+    if (res?.status === 502) {
+      toast.error("Stripe could not be reached. Try again in a bit.");
+      // Receipts may still have come in.
+      refresh();
+    } else {
+      toast.error("Could not refresh. Try again.");
+    }
+  }, [refresh]);
 
   const started = React.useRef(false);
   React.useEffect(() => {
@@ -39,15 +51,18 @@ export function StripeRefresh({
     void run();
   }, [stale, run]);
 
+  const label = pending
+    ? `Fetching the latest from Stripe${withReceipts ? " and email receipts" : ""}…`
+    : [
+        stripeAt ? `Stripe data from ${stripeAt}` : "No Stripe data yet",
+        receiptsAt && `Receipts checked ${receiptsAt}`,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">
-      <span role="status">
-        {pending
-          ? "Fetching the latest from Stripe…"
-          : fetchedAt
-            ? `Stripe data from ${fetchedAt}`
-            : "No Stripe data yet"}
-      </span>
+      <span role="status">{label}</span>
       <Button
         variant="outline"
         size="sm"

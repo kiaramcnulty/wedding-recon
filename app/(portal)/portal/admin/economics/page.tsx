@@ -4,7 +4,8 @@ import { ChevronLeft } from "lucide-react";
 
 import { CostLedger } from "@/components/portal/economics/cost-ledger";
 import { EconomicsCharts } from "@/components/portal/economics/charts";
-import { StripeRefresh } from "@/components/portal/economics/stripe-refresh";
+import { ReceiptReview } from "@/components/portal/economics/receipt-review";
+import { RefreshBar } from "@/components/portal/economics/refresh-bar";
 import { isAdminUser } from "@/lib/auth/admin";
 import {
   BUSINESS_TIME_ZONE,
@@ -14,13 +15,12 @@ import {
   formatMonth,
   monthOf,
   type CostRow,
+  receiptsToReview,
   type Economics,
   type MonthRow,
 } from "@/lib/economics/model";
-import {
-  loadCachedStripeData,
-  STRIPE_MAX_AGE_MS,
-} from "@/lib/economics/stripe";
+import { loadReceipts } from "@/lib/economics/receipts";
+import { loadCachedStripeData, MAX_AGE_MS } from "@/lib/economics/stripe";
 import { createClient, createServiceRoleClient } from "@/lib/supabase/server";
 
 /**
@@ -75,7 +75,7 @@ export default async function EconomicsPage() {
     redirect("/login?from=/portal/admin/economics&back=/for-vendors");
   if (!(await isAdminUser(supabase, userId))) notFound();
 
-  const [stripe, ledger] = await Promise.all([
+  const [stripe, ledger, receipts] = await Promise.all([
     loadCachedStripeData().catch((e: unknown) => {
       console.error("[economics] Stripe read failed", e);
       return null;
@@ -87,6 +87,7 @@ export default async function EconomicsPage() {
       )
       .order("start_month", { ascending: false })
       .order("created_at", { ascending: false }),
+    loadReceipts(),
   ]);
   if (ledger.error)
     console.error("[economics] ledger read failed", ledger.error);
@@ -99,6 +100,14 @@ export default async function EconomicsPage() {
     stripe && !ledger.error
       ? buildEconomics({ txns: stripe.txns, subs: stripe.subs, costs, now })
       : null;
+
+  const old = (time: number) => now.getTime() - time > MAX_AGE_MS;
+  const when = (time: number) =>
+    new Date(time).toLocaleString("en-US", {
+      timeZone: BUSINESS_TIME_ZONE,
+      dateStyle: "medium",
+      timeStyle: "short",
+    });
 
   return (
     <div className="flex flex-col gap-6 py-2">
@@ -117,17 +126,18 @@ export default async function EconomicsPage() {
           refunds. Costs count in the month they were charged.
         </p>
         <div className="mt-3">
-          <StripeRefresh
-            fetchedAt={
-              stripe &&
-              new Date(stripe.fetchedAt).toLocaleString("en-US", {
-                timeZone: BUSINESS_TIME_ZONE,
-                dateStyle: "medium",
-                timeStyle: "short",
-              })
+          <RefreshBar
+            stripeAt={stripe && when(stripe.fetchedAt)}
+            receiptsAt={
+              receipts.state === "on" && receipts.check
+                ? when(receipts.check.at)
+                : null
             }
+            withReceipts={receipts.state === "on"}
             stale={
-              !!stripe && now.getTime() - stripe.fetchedAt > STRIPE_MAX_AGE_MS
+              (!!stripe && old(stripe.fetchedAt)) ||
+              (receipts.state === "on" &&
+                (!receipts.check || old(receipts.check.at)))
             }
           />
         </div>
@@ -158,12 +168,28 @@ export default async function EconomicsPage() {
           reload.
         </Notice>
       )}
+      {receipts.state === "on" && receipts.check?.ok === false && (
+        <Notice>
+          The last check for email receipts failed, so some may be missing.
+          Press Refresh to try again.
+        </Notice>
+      )}
+      {receipts.state === "error" && (
+        <Notice>
+          Email receipts could not be read. If migration 0055_cost_receipts.sql
+          has not been run in Supabase yet, run it, then reload.
+        </Notice>
+      )}
       {econ && econ.neverEntered.length > 0 && (
         <Notice>
           Costs may be incomplete. Nothing entered yet for{" "}
           {econ.neverEntered.join(", ")}. If one is on a free tier, add it as $0
           monthly.
         </Notice>
+      )}
+
+      {receipts.state === "on" && !ledger.error && (
+        <ReceiptReview receipts={receiptsToReview(receipts.receipts, costs)} />
       )}
 
       {econ && <Summary econ={econ} />}

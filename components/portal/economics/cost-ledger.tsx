@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -21,6 +20,7 @@ import {
   type Cadence,
   type CostRow,
 } from "@/lib/economics/model";
+import { useRefresh } from "./use-refresh";
 
 const SELECT =
   "h-9 w-full min-w-0 rounded-lg border border-input bg-background px-2 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm";
@@ -68,27 +68,26 @@ function MonthOptions({ months }: { months: string[] }) {
 
 /** Runs a ledger action, toasts the outcome and refreshes the totals. */
 function useLedgerAction() {
-  const router = useRouter();
-  const [pending, startTransition] = React.useTransition();
-  const run = (
+  const refresh = useRefresh();
+  const [pending, setPending] = React.useState(false);
+  const run = async (
     action: () => Promise<CostResult>,
     success: string,
     onDone?: () => void,
-  ) =>
-    startTransition(async () => {
-      try {
-        const res = await action();
-        if (!res.ok) {
-          toast.error(res.error);
-          return;
-        }
-        toast.success(success);
-        onDone?.();
-        router.refresh();
-      } catch {
-        toast.error("That did not save. Try again.");
-      }
-    });
+  ) => {
+    setPending(true);
+    const res = await action().catch(
+      (): CostResult => ({ ok: false, error: "That did not save. Try again." }),
+    );
+    setPending(false);
+    if (!res.ok) {
+      toast.error(res.error);
+      return;
+    }
+    toast.success(success);
+    onDone?.();
+    refresh();
+  };
   return { pending, run };
 }
 

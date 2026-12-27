@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Checks on the unit economics maths (lib/economics/model.ts) and on migration
- * 0054, run in embedded Postgres. Offline.
+ * 0054, run in embedded Postgres. Receipts: scripts/test-receipts.mjs. Offline.
  *
  *   node scripts/test-economics.mjs
  */
@@ -121,8 +121,11 @@ eq("money", [formatMoney(-123456), formatMoney(0)], ["−$1,234.56", "$0.00"]);
 // Migration 0054
 const db = new PGlite();
 const sql = readFileSync(new URL("../supabase/migrations/0054_business_costs.sql", import.meta.url), "utf8");
+await db.exec("create role service_role");
 await db.exec(sql);
 await db.exec(sql);
+const granted = await db.query("select has_table_privilege('service_role', 'business_costs', 'select, insert, update, delete') as ok");
+eq("the service role can use it", granted.rows[0].ok, true);
 eq("0054 is re-runnable", true, true);
 eq("no apostrophes in SQL comments", sql.split("\n").some((l) => /--.*'/.test(l)), false);
 const insert = (cadence, start, end, cents = 100) =>

@@ -1,11 +1,16 @@
 import { revalidateTag } from "next/cache";
 
 import { isAdminUser } from "@/lib/auth/admin";
+import { checkReceipts } from "@/lib/economics/receipts";
 import { checkStripe, STRIPE_CACHE_TAG } from "@/lib/economics/stripe";
 import { createClient } from "@/lib/supabase/server";
 
+/** Google scripts can be slow to start. */
+export const maxDuration = 60;
+
 /**
- * Drops the kept Stripe read, so the next load of the page fetches it again.
+ * Looks for new email receipts, and drops the kept Stripe read so the next load
+ * of the page fetches it again.
  * Checks Stripe first: if it is down, the old numbers are better than none.
  *
  * A route, not a Server Action: an action sends the re-rendered page back in
@@ -19,10 +24,17 @@ export async function POST() {
   } = await supabase.auth.getUser();
   if (!(await isAdminUser(supabase, user?.id)))
     return new Response(null, { status: 404 });
-  try {
-    await checkStripe();
-  } catch (e) {
-    console.error("[economics] Stripe refresh failed", e);
+  const [stripe, receipts] = await Promise.allSettled([
+    checkStripe(),
+    checkReceipts(),
+  ]);
+  if (receipts.status === "rejected") {
+    // Not recorded, so reloading would only start this again.
+    console.error("[economics] receipt check not saved", receipts.reason);
+    return new Response(null, { status: 500 });
+  }
+  if (stripe.status === "rejected") {
+    console.error("[economics] Stripe refresh failed", stripe.reason);
     return new Response(null, { status: 502 });
   }
   revalidateTag(STRIPE_CACHE_TAG, { expire: 0 });

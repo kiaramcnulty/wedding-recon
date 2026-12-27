@@ -57,6 +57,66 @@ export async function addCost(input: {
   return { ok: true };
 }
 
+/**
+ * Counts a receipt: marks it, then adds it to the ledger as a one-time cost.
+ * `amount` is only used when the email's own amount could not be read. Marking
+ * first, and only if still pending, stops a double click counting it twice.
+ */
+export async function countReceipt(
+  id: string,
+  amount: string,
+): Promise<CostResult> {
+  if (!(await callerIsAdmin())) return { ok: false, error: "Not authorized." };
+  const svc = createServiceRoleClient();
+  const { data: receipt, error: readError } = await svc
+    .from("cost_receipts")
+    .select("amount_cents")
+    .eq("id", String(id))
+    .maybeSingle();
+  if (readError || !receipt)
+    return { ok: false, error: readError?.message ?? "Unknown receipt." };
+  const cents = receipt.amount_cents ?? parseAmount(String(amount));
+  if (cents === null)
+    return { ok: false, error: "Enter an amount like 25 or 25.50." };
+
+  const { data: marked, error } = await svc
+    .from("cost_receipts")
+    .update({ status: "counted", amount_cents: cents })
+    .eq("id", String(id))
+    .eq("status", "pending")
+    .select("category, charged_on, reference")
+    .maybeSingle();
+  if (error) return { ok: false, error: error.message };
+  if (!marked) return { ok: false, error: "Already handled." };
+
+  const { error: insertError } = await svc.from("business_costs").insert({
+    category: marked.category,
+    amount_cents: cents,
+    cadence: "once",
+    start_month: `${marked.charged_on.slice(0, 7)}-01`,
+    note: marked.reference ? `Receipt ${marked.reference}` : "From a receipt",
+  });
+  if (insertError) {
+    await svc
+      .from("cost_receipts")
+      .update({ status: "pending", amount_cents: receipt.amount_cents })
+      .eq("id", String(id));
+    return { ok: false, error: insertError.message };
+  }
+  return { ok: true };
+}
+
+/** Leaves a receipt out of the ledger for good. */
+export async function skipReceipt(id: string): Promise<CostResult> {
+  if (!(await callerIsAdmin())) return { ok: false, error: "Not authorized." };
+  const { error } = await createServiceRoleClient()
+    .from("cost_receipts")
+    .update({ status: "skipped" })
+    .eq("id", String(id))
+    .eq("status", "pending");
+  return error ? { ok: false, error: error.message } : { ok: true };
+}
+
 /** End a repeating cost; `lastMonth` is the last month it was charged. */
 export async function endCost(
   id: string,

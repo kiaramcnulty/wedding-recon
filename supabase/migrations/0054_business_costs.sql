@@ -30,5 +30,9 @@ create table if not exists business_costs (
 
 alter table business_costs enable row level security;
 
+-- Supabase stopped granting this on its own for tables created after
+-- 2026-10-30. Without it the dashboard gets permission denied.
+grant select, insert, update, delete on public.business_costs to service_role;
+
 -- Check after applying:
 -- select count(*) from business_costs;   -- 0 rows, no error

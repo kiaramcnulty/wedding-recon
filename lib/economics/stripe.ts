@@ -91,7 +91,7 @@ export async function checkStripe(): Promise<void> {
 
 export const STRIPE_CACHE_TAG = "economics-stripe";
 /** Older than this, the page fetches again when it is opened. */
-export const STRIPE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+export const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * The last Stripe read, kept until the refresh route drops it. No `revalidate`

@@ -49,6 +49,69 @@ export interface CostRow {
   note: string | null;
 }
 
+/** A billing email found by the receipt script (0055). */
+export interface Receipt {
+  id: string;
+  category: string;
+  /** Null when the amount could not be read from the email. */
+  amount_cents: number | null;
+  /** "YYYY-MM-DD" */
+  charged_on: string;
+  reference: string | null;
+  status: "pending" | "counted" | "skipped";
+}
+
+export interface ReceiptToReview extends Receipt {
+  /** What the ledger already has for this category and month, if anything. */
+  alreadyEntered: number | null;
+}
+
+/**
+ * The receipts an admin still has to decide on. A receipt the ledger already
+ * covers (same category, month and amount) is left out, so a bill set to repeat
+ * does not ask again every month. One entry covers one receipt: a second
+ * identical charge in the month is still shown.
+ */
+export function receiptsToReview(
+  receipts: Receipt[],
+  costs: CostRow[],
+): ReceiptToReview[] {
+  const free = new Map<string, number>();
+  const key = (r: Receipt) =>
+    `${r.category} ${r.charged_on.slice(0, 7)} ${r.amount_cents}`;
+  const covers = (r: Receipt) => {
+    const k = key(r);
+    if (!free.has(k))
+      free.set(
+        k,
+        costs.filter(
+          (c) =>
+            c.category === r.category &&
+            costInMonth(c, r.charged_on.slice(0, 7)) === r.amount_cents,
+        ).length,
+      );
+    const left = free.get(k)!;
+    if (left > 0) free.set(k, left - 1);
+    return left > 0;
+  };
+  // Counted receipts claim the entries they made before pending ones look.
+  for (const r of receipts)
+    if (r.status === "counted" && r.amount_cents !== null) covers(r);
+  return receipts
+    .filter((r) => r.status === "pending")
+    .filter((r) => r.amount_cents === null || !covers(r))
+    .map((r) => ({
+      ...r,
+      alreadyEntered:
+        costs
+          .filter((c) => c.category === r.category)
+          .reduce(
+            (n, c) => n + (costInMonth(c, r.charged_on.slice(0, 7)) ?? 0),
+            0,
+          ) || null,
+    }));
+}
+
 /** The part of a Stripe balance transaction the maths needs. */
 export interface StripeTxn {
   created: number;
