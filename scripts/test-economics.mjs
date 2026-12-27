@@ -88,6 +88,8 @@ eq("cumulative revenue is only what was earned", by["2026-12"].cumRevenue, 8000)
 eq("cumulative costs", by["2026-12"].cumCosts, 7600 + 378 + 378 + 15000 + 84);
 eq("cumulative net equals the sum of monthly nets", by["2026-12"].cumNet, e.months.reduce((n, m) => n + m.net, 0));
 eq("vendors: active, ever paid", [e.activeVendors, e.totalNewVendors], [1, 2]);
+eq("recurring revenue is active subscriptions at $20", e.recurring, 2000);
+eq("booked is the paid months still to come, without the refunded one", [e.booked, e.bookedThrough], [4000, "2027-02"]);
 eq("untouched categories are reported", [e.neverEntered.includes("Vercel"), e.neverEntered.includes("Supabase")], [true, false]);
 
 // A refund two months in takes back what was counted and stops the rest
@@ -100,7 +102,18 @@ const r = buildEconomics({
     { created: at("2026-11-02T18:00:00Z"), amount: -12000, fee: 0, reporting_category: "refund", charge: "a" },
   ],
 });
+eq("nothing is booked once the terms are over", [r.booked, r.bookedThrough], [0, null]);
 eq("a later refund", r.months.map((m) => m.revenue), [2000, 2000, -4000, 0, 0, 0, 0, 0]);
+const oct = (charges, refunds = []) =>
+  buildEconomics({
+    now: new Date("2026-12-25T12:00:00Z"), subs: [], costs: [],
+    txns: [
+      ...charges.map((charge) => ({ created: at("2026-10-10T18:00:00Z"), amount: 12000, fee: 0, reporting_category: "charge", charge })),
+      ...refunds.map((charge) => ({ created: at("2026-11-10T18:00:00Z"), amount: -12000, fee: 0, reporting_category: "refund", charge })),
+    ],
+  }).months.map((m) => [m.revenue, m.collected]);
+eq("a payment with no charge id is still spread", oct([null]), [[2000, 12000], [2000, 0], [2000, 0]]);
+eq("four payments in October, one refunded in November", oct(["a", "b", "c", "d"], ["d"]), [[8000, 48000], [4000, -12000], [6000, 0]]);
 const odd = buildEconomics({
   now: new Date("2027-02-25T12:00:00Z"),
   subs: [],

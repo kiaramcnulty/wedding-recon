@@ -18,6 +18,8 @@ export const BUSINESS_TIME_ZONE = "America/Los_Angeles";
 
 /** What one payment covers: the only plan is $120 every 6 months. */
 export const TERM_MONTHS = 6;
+/** What an active subscription is worth a month: $120 over six months. */
+export const MONTHLY_PRICE_CENTS = 2000;
 
 /** Costs entered by hand. Stripe fees are not here: they come from Stripe. */
 export const COST_CATEGORIES = [
@@ -149,6 +151,12 @@ export interface Economics {
   /** Oldest first, no gaps, ending with the current month. */
   months: MonthRow[];
   activeVendors: number;
+  /** Active subscriptions at the monthly price. */
+  recurring: number;
+  /** Already paid, for months after the current one. Renewals are not in it. */
+  booked: number;
+  /** The last month `booked` reaches, or null when nothing is booked. */
+  bookedThrough: string | null;
   totalNewVendors: number;
   totalAdSpend: number;
   /** Categories with no entry at all, so the totals may be missing them. */
@@ -234,7 +242,13 @@ export function buildEconomics(input: {
       add(collected, month, t.amount);
       // A refund undoes its own charge: the months still to come lose their
       // share, and the shares already counted come off the refund month.
-      const start = t.charge ? chargedIn.get(t.charge) : undefined;
+      // A payment is always spread, even if Stripe did not say which charge.
+      const start =
+        t.reporting_category === "charge"
+          ? month
+          : t.charge
+            ? chargedIn.get(t.charge)
+            : undefined;
       if (start) {
         for (let i = 0; i < TERM_MONTHS; i++) {
           const m = addMonths(start, i);
@@ -297,10 +311,16 @@ export function buildEconomics(input: {
     });
   }
 
+  const ahead = [...revenue].filter(([m, cents]) => m > current && cents > 0);
+  const activeVendors = input.subs.filter((s) => s.status === "active").length;
+
   const entered = new Set(input.costs.map((c) => c.category));
   return {
     months,
-    activeVendors: input.subs.filter((s) => s.status === "active").length,
+    activeVendors,
+    recurring: activeVendors * MONTHLY_PRICE_CENTS,
+    booked: ahead.reduce((n, [, cents]) => n + cents, 0),
+    bookedThrough: ahead.map(([m]) => m).sort().at(-1) ?? null,
     totalNewVendors: paidSubs.length,
     totalAdSpend: months.reduce((n, m) => n + m.adSpend, 0),
     neverEntered: COST_CATEGORIES.filter(
