@@ -66,6 +66,12 @@ const HALO_CLUSTER_BOX = 60;
 /** Peak glow opacity, held from the disc edge before it falls away. */
 const HALO_ALPHA = 0.4;
 
+// The MUTED family: the same pins and cluster discs in one neutral gray, for
+// vendors past the search ring. Same shapes, glyphs, dashes and glow, so they
+// read as the same kind of thing, just out of reach for now. Never a category
+// color: gray says "not in your results" whatever the type.
+export const MUTED_PIN_HEX = "#9ca3af";
+
 // Render at 2× so icons stay crisp on retina screens; addImage told pixelRatio 2.
 const DPR = 2;
 
@@ -84,21 +90,24 @@ function boxes(vendorType: string) {
 /**
  * Stable image id for a category + precision variant, e.g. "pin-venue-dashed";
  * `selected` picks the emphasized variant used for the pin whose preview is open
- * ("pin-venue-dashed-selected").
+ * ("pin-venue-dashed-selected"); `muted` the gray one ("pin-venue-dashed-muted",
+ * never selected: a muted pin that is tapped becomes a real one).
  */
 export function pinImageId(
   vendorType: string,
   approximate: boolean,
   selected = false,
+  muted = false,
 ): string {
   const type = vendorType in CATEGORIES ? vendorType : "other";
-  return `pin-${type}-${approximate ? "dashed" : "solid"}${selected ? "-selected" : ""}`;
+  const variant = selected ? "-selected" : muted ? "-muted" : "";
+  return `pin-${type}-${approximate ? "dashed" : "solid"}${variant}`;
 }
 
-/** Stable image id for a category's cluster disc, e.g. "cluster-photos". */
-export function clusterImageId(vendorType: string): string {
+/** Stable image id for a category's cluster disc, e.g. "cluster-photos" or "cluster-photos-muted". */
+export function clusterImageId(vendorType: string, muted = false): string {
   const type = vendorType in CATEGORIES ? vendorType : "other";
-  return `cluster-${type}`;
+  return `cluster-${type}${muted ? "-muted" : ""}`;
 }
 
 /** Wrap inner SVG markup in a square document of the given box size. */
@@ -298,14 +307,19 @@ export async function registerPinImages(
      * the pin itself. `innerR` is the outer radius of the shape the glow sits
      * behind, so the falloff always begins exactly where that shape stops.
      */
-    const layers = (size: number, innerR: number, pin: string): Layer[] => {
+    const layers = (
+      size: number,
+      innerR: number,
+      pin: string,
+      colorHex = meta.colorHex,
+    ): Layer[] => {
       const pinLayer: Layer = { svg: svgDoc(size, pin), shadow: true };
       if (!halo) return [pinLayer];
       return [
         {
           svg: svgDoc(
             size,
-            haloMarkup(size, meta.colorHex, innerR, haloId(type, size)),
+            haloMarkup(size, colorHex, innerR, haloId(type, size)),
           ),
           shadow: false,
         },
@@ -337,6 +351,24 @@ export async function registerPinImages(
       add(
         clusterImageId(type),
         layers(box.cluster, CLUSTER_R, clusterMarkup(box.cluster, meta.colorHex, iconSvg)),
+        box.cluster,
+      ),
+    );
+
+    // The muted family (past the search ring): plain pins + cluster disc only.
+    for (const dashed of [false, true]) {
+      jobs.push(
+        add(
+          pinImageId(type, dashed, false, true),
+          layers(box.pin, DISC_R, pinMarkup(box.pin, MUTED_PIN_HEX, iconSvg, dashed), MUTED_PIN_HEX),
+          box.pin,
+        ),
+      );
+    }
+    jobs.push(
+      add(
+        clusterImageId(type, true),
+        layers(box.cluster, CLUSTER_R, clusterMarkup(box.cluster, MUTED_PIN_HEX, iconSvg), MUTED_PIN_HEX),
         box.cluster,
       ),
     );
