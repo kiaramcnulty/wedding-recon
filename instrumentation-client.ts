@@ -11,6 +11,7 @@ import {
   capturePageview,
   initPostHog,
 } from "@/lib/analytics/posthog";
+import { initMetaPixel } from "@/lib/analytics/meta-pixel";
 import {
   ATTRIBUTION_COOKIE,
   ATTRIBUTION_MAX_AGE_S,
@@ -72,6 +73,13 @@ try {
   }
 } catch {
   // A broken analytics init must never take the app down with it.
+}
+
+// Separate from the block above, so neither tracker can stop the other.
+try {
+  initMetaPixel();
+} catch {
+  // An ad pixel must never take the app down.
 }
 
 /**
