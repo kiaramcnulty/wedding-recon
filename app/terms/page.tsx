@@ -1,6 +1,14 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 
 import { BrandFooter } from "@/components/brand-lockup";
+
+export const metadata: Metadata = {
+  title: "Terms & disclaimer",
+  description:
+    "What Wedding Recon is, how community recon is moderated, and the terms for posting and using it.",
+  alternates: { canonical: "/terms" },
+};
 
 export default function TermsPage() {
   return (

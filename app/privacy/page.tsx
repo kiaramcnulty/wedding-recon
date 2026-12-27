@@ -7,6 +7,9 @@ export const metadata: Metadata = {
   title: "Privacy policy",
   description:
     "What Wedding Recon collects, why, who we share it with, and how to get your data deleted.",
+  // Every sitemap page names itself canonical, so a copy reached with a query
+  // string (a UTM tag, a referral param) folds into this URL.
+  alternates: { canonical: "/privacy" },
 };
 
 /**

@@ -36,6 +36,7 @@ import { ExternalLink } from "@/components/external-link";
 import { BrandFooter } from "@/components/brand-lockup";
 import { cn } from "@/lib/utils";
 import { isVendorUuid, vendorPath } from "@/lib/vendors/slug";
+import { SHARE_IMAGE } from "@/lib/site";
 
 /** One row of a verified vendor's published listing (RPC verified_listing_public). */
 interface VerifiedListingRow {
@@ -126,8 +127,9 @@ const getVendor = cache(async (ref: string) => {
 
 // Per-vendor social metadata: a shared /vendor/[id] link (SMS, X, etc.) should
 // preview with the vendor's name + a real description, not the static root
-// title. The brand og:image (app/opengraph-image.png) is inherited from the
-// root layout since we don't override openGraph.images here.
+// title. The brand og:image is passed explicitly: setting openGraph here
+// replaces the root one whole, and the file-convention image used to vanish
+// with it, so shared vendor links previewed with no picture. See SHARE_IMAGE.
 export async function generateMetadata({
   params,
 }: VendorPageProps): Promise<Metadata> {
@@ -150,6 +152,7 @@ export async function generateMetadata({
       description,
       type: "article",
       url: vendorPath(vendor),
+      images: [SHARE_IMAGE],
     },
     twitter: {
       card: "summary_large_image",

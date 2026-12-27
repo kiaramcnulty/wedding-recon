@@ -5,6 +5,7 @@ import { BrandFooter } from "@/components/brand-lockup";
 export const metadata: Metadata = {
   title: "Connector API",
   description: "Documentation for the read-only Wedding Recon vendor research API.",
+  alternates: { canonical: "/developers/connectors" },
 };
 
 const codeClass = "overflow-x-auto rounded-xl bg-muted px-4 py-3 font-mono text-xs leading-relaxed";

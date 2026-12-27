@@ -8,6 +8,7 @@ import { PortalCtaLink } from "@/components/vendors/portal-cta-link";
 import { VerificationPreview } from "@/components/vendors/verification-preview";
 import { buttonVariants } from "@/components/ui/button";
 import { CONTACT_EMAIL } from "@/lib/landing/content";
+import { SHARE_IMAGE } from "@/lib/site";
 import { cn } from "@/lib/utils";
 import {
   BENEFITS_SECTION,
@@ -50,6 +51,8 @@ export const metadata: Metadata = {
     siteName: "Wedding Recon",
     title: META.socialTitle,
     description: DESCRIPTION,
+    // Restated because this openGraph replaces the root one. See SHARE_IMAGE.
+    images: [SHARE_IMAGE],
   },
   twitter: {
     card: "summary_large_image",
