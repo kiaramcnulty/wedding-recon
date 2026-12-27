@@ -9,12 +9,14 @@ import { RefreshBar } from "@/components/portal/economics/refresh-bar";
 import { isAdminUser } from "@/lib/auth/admin";
 import {
   BUSINESS_TIME_ZONE,
+  addMonths,
   buildEconomics,
   COST_CATEGORIES,
   formatMoney,
   formatMonth,
   monthOf,
   type CostRow,
+  MONTHLY_PRICE_CENTS,
   receiptsToReview,
   type Economics,
   type MonthRow,
@@ -229,6 +231,28 @@ function Summary({ econ }: { econ: Economics }) {
             label="Net"
             value={formatMoney(current.net)}
             sub={versus((m) => m.net)}
+          />
+        </div>
+      </section>
+
+      <section aria-labelledby="subscriptions" className="flex flex-col gap-3">
+        <h2 id="subscriptions" className="font-heading font-semibold">
+          Subscriptions
+        </h2>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Tile
+            label="Monthly recurring revenue"
+            value={formatMoney(econ.recurring)}
+            sub={`${econ.activeVendors} active × ${formatMoney(MONTHLY_PRICE_CENTS)} a month`}
+          />
+          <Tile
+            label="Future booked revenue"
+            value={formatMoney(econ.booked)}
+            sub={
+              econ.bookedThrough
+                ? `Already paid, for ${formatMonth(addMonths(current.month, 1))} to ${formatMonth(econ.bookedThrough)}. No renewals.`
+                : "No paid months left after this one"
+            }
           />
         </div>
       </section>
