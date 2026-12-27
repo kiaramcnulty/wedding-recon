@@ -40,12 +40,16 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: "Wedding Recon", statusBarStyle: "default" },
   // og:image is supplied automatically by app/opengraph-image.png (Next's file
   // convention), rendered absolute via metadataBase above.
+  //
+  // No `url` here. Every page that does not set its own openGraph inherits
+  // this object, so a root og:url of "/" made /explore, /terms and the rest
+  // all declare themselves to be the homepage. Pages that want an og:url set
+  // their own (/, /explore, /for-vendors, vendor pages).
   openGraph: {
     type: "website",
     siteName: "Wedding Recon",
     title: "Wedding Recon",
     description: DESCRIPTION,
-    url: "/",
   },
   twitter: {
     card: "summary_large_image",
