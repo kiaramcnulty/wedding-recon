@@ -106,6 +106,47 @@ export async function countReceipt(
   return { ok: true };
 }
 
+/**
+ * Counts many receipts at once. Marks the ones still pending with a readable
+ * amount, then adds exactly those to the ledger in one insert.
+ */
+export async function countReceipts(ids: string[]): Promise<CostResult> {
+  if (!(await callerIsAdmin())) return { ok: false, error: "Not authorized." };
+  if (!Array.isArray(ids) || ids.length === 0 || ids.length > 200)
+    return { ok: false, error: "Pick between 1 and 200 receipts." };
+  const svc = createServiceRoleClient();
+  const { data: marked, error } = await svc
+    .from("cost_receipts")
+    .update({ status: "counted" })
+    .in("id", ids.map(String))
+    .eq("status", "pending")
+    .not("amount_cents", "is", null)
+    .select("id, category, amount_cents, charged_on, reference");
+  if (error) return { ok: false, error: error.message };
+  if (marked.length === 0) return { ok: false, error: "Already handled." };
+
+  const { error: insertError } = await svc.from("business_costs").insert(
+    marked.map((r) => ({
+      category: r.category,
+      amount_cents: r.amount_cents,
+      cadence: "once",
+      start_month: `${r.charged_on.slice(0, 7)}-01`,
+      note: r.reference ? `Receipt ${r.reference}` : "From a receipt",
+    })),
+  );
+  if (insertError) {
+    await svc
+      .from("cost_receipts")
+      .update({ status: "pending" })
+      .in(
+        "id",
+        marked.map((r) => r.id),
+      );
+    return { ok: false, error: insertError.message };
+  }
+  return { ok: true };
+}
+
 /** Leaves a receipt out of the ledger for good. */
 export async function skipReceipt(id: string): Promise<CostResult> {
   if (!(await callerIsAdmin())) return { ok: false, error: "Not authorized." };

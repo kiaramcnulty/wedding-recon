@@ -144,6 +144,13 @@ eq("a changed price is, with a warning", review([receipt("a", { amount_cents: 30
 eq("a counted receipt does not hide a new one",
   review([receipt("new"), receipt("old", { status: "counted" })], [cost({ cadence: "once", start_month: "2026-12-01" })]), [["new", 2629]]);
 eq("a skipped one stays away", review([receipt("a", { status: "skipped" })], []), []);
+const look = (receipts, costs) => receiptsToReview(receipts, costs).map((r) => r.needsLook);
+const ad = { category: "meta_ads", amount_cents: 202 };
+eq("count all takes ads on top of ads already counted",
+  look([receipt("a", ad), receipt("b", { ...ad, amount_cents: 205 })], [cost({ ...ad, amount_cents: 407, cadence: "once", start_month: "2026-12-01" })]), [false, false]);
+eq("count all leaves a possible repeat of a monthly bill", look([receipt("a", { amount_cents: 3000 })], [cost()]), [true]);
+eq("a $0 free tier does not hold a receipt back", look([receipt("a")], [cost({ amount_cents: 0 })]), [false]);
+eq("count all leaves an unreadable amount", look([receipt("a", { amount_cents: null })], []), [true]);
 eq("an unreadable amount is shown", review([receipt("a", { amount_cents: null })], [cost()]), [["a", 2629]]);
 
 // Migration 0055
