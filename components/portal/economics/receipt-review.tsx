@@ -5,6 +5,7 @@ import { toast } from "sonner";
 
 import {
   countReceipt,
+  countReceipts,
   skipReceipt,
   type CostResult,
 } from "@/app/(portal)/portal/admin/economics/actions";
@@ -23,13 +24,17 @@ export function ReceiptReview({ receipts }: { receipts: ReceiptToReview[] }) {
   if (receipts.length === 0) return null;
   return (
     <section aria-labelledby="receipts" className="flex flex-col gap-3">
-      <div>
-        <h2 id="receipts" className="font-heading font-semibold">
-          New receipts to check
-        </h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Found in your email. They are not in the totals until you count them.
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 id="receipts" className="font-heading font-semibold">
+            New receipts to check
+          </h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Found in your email. They are not in the totals until you count
+            them.
+          </p>
+        </div>
+        <CountAll receipts={receipts} />
       </div>
       <ul className="divide-y rounded-xl border">
         {receipts.map((r) => (
@@ -37,6 +42,46 @@ export function ReceiptReview({ receipts }: { receipts: ReceiptToReview[] }) {
         ))}
       </ul>
     </section>
+  );
+}
+
+/** Counts every receipt that does not need a closer look, 200 at a time. */
+function CountAll({ receipts }: { receipts: ReceiptToReview[] }) {
+  const refresh = useRefresh();
+  const [pending, setPending] = React.useState(false);
+  const batch = receipts.filter((r) => !r.needsLook).slice(0, 200);
+  if (batch.length < 2) return null;
+
+  const left = receipts.length - batch.length;
+  const total = batch.reduce((n, r) => n + (r.amount_cents ?? 0), 0);
+  const run = async () => {
+    setPending(true);
+    const res = await countReceipts(batch.map((r) => r.id)).catch(
+      (): CostResult => ({ ok: false, error: "That did not save. Try again." }),
+    );
+    setPending(false);
+    if (res.ok) toast.success("Receipts counted.");
+    else toast.error(res.error);
+    refresh();
+  };
+
+  return (
+    <div className="flex flex-col gap-1 sm:items-end">
+      <Button
+        size="sm"
+        disabled={pending}
+        onClick={run}
+        className="self-start sm:self-end"
+      >
+        Count {left ? batch.length : `all ${batch.length}`} (
+        {formatMoney(total)})
+      </Button>
+      {left > 0 && (
+        <span className="text-xs text-muted-foreground">
+          Leaves {left} to check one by one
+        </span>
+      )}
+    </div>
   );
 }
 
@@ -53,9 +98,10 @@ function ReceiptRow({ receipt: r }: { receipt: ReceiptToReview }) {
   );
   const run = async (action: () => Promise<CostResult>, success: string) => {
     setPending(true);
-    const res = await action().catch(
-      (): CostResult => ({ ok: false, error: "That did not save. Try again." }),
-    );
+    const res = await action().catch((): CostResult => ({
+      ok: false,
+      error: "That did not save. Try again.",
+    }));
     setPending(false);
     if (!res.ok) {
       toast.error(res.error);
@@ -99,7 +145,9 @@ function ReceiptRow({ receipt: r }: { receipt: ReceiptToReview }) {
           size="sm"
           disabled={pending}
           aria-label={`Count the ${label} receipt from ${date}`}
-          onClick={() => run(() => countReceipt(r.id, amount), "Receipt counted.")}
+          onClick={() =>
+            run(() => countReceipt(r.id, amount), "Receipt counted.")
+          }
         >
           Count it
         </Button>

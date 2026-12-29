@@ -94,6 +94,9 @@ mail("supa", supabase, "Payment received for Supabase Pte. Ltd. invoice (#ABCD-0
 mail("supa-new", supabase, "New invoice from Supabase Pte. Ltd. (#ABCD-00008)", "Amount due $26.29", "2026-12-14T19:00:00Z");
 mail("domain", "Cloudflare <noreply@notify.cloudflare.com>", "Purchase confirmed",
   "We confirmed your purchase of $10.46 with amex card.", "2026-06-10T05:00:00Z");
+mail("meta", "Meta for Business <noreply@business-updates.facebook.com>", "Your Meta ads receipt (Account ID: 1234567890)",
+  "<div>Receipt for</div><div>Wedding Recon (1234567890)</div><td>Amount billed</td><td><div>$2.02 USD</div></td><td>Date range</td><td>Dec 28, 2026, 12:00 AM - Dec 28, 2026, 1:15 PM</td><td>Reference number</td><td>ABC123</td><td>Total</td><td>$2.02</td>You&#39;ll be billed when ad costs reach $2.00", "2026-12-28T21:17:00Z", true);
+mail("meta-other", "Meta <noreply@business-updates.facebook.com>", "Your ad was approved", "Budget $5.00", "2026-12-28T21:17:00Z");
 mail("unread", "Vercel <billing@vercel.com>", "Your receipt from Vercel", "See the attached PDF.", "2026-12-05T20:00:00Z");
 mail("personal", google, "Google: We've received your payment for 9", "Your payment of $2.99 was received. Payment for: Google One", "2026-12-05T20:00:00Z");
 mail("fake", '"billing@vercel.com" <billing@vercel.com.evil.test>', "Your receipt from Vercel", "Amount paid $500.00", "2026-12-05T20:00:00Z");
@@ -114,8 +117,9 @@ want("cloud", "google_apis", 104080, "2026-12-01", "CLOUD abc123");
 want("workspace", "email", 840, "2026-12-01");
 want("supa", "supabase", 2629, "2026-12-14", "ABCD-00008");
 want("domain", "domain", 1046, "2026-06-09");
+want("meta", "meta_ads", 202, "2026-12-28");
 want("unread", "vercel", null, "2026-12-05");
-eq("nothing else comes back", Object.keys(got).sort(), ["cloud", "domain", "supa", "unread", "workspace"]);
+eq("nothing else comes back", Object.keys(got).sort(), ["cloud", "domain", "meta", "supa", "unread", "workspace"]);
 eq("the search starts at the date asked for", queries[0].endsWith("after:2026/06/01"), true);
 call({ secret: "right", since: "2026/01/01 OR from:sam" });
 eq("a date cannot smuggle in a search", queries.at(-1).endsWith("after:2026/06/01"), true);
@@ -140,6 +144,13 @@ eq("a changed price is, with a warning", review([receipt("a", { amount_cents: 30
 eq("a counted receipt does not hide a new one",
   review([receipt("new"), receipt("old", { status: "counted" })], [cost({ cadence: "once", start_month: "2026-12-01" })]), [["new", 2629]]);
 eq("a skipped one stays away", review([receipt("a", { status: "skipped" })], []), []);
+const look = (receipts, costs) => receiptsToReview(receipts, costs).map((r) => r.needsLook);
+const ad = { category: "meta_ads", amount_cents: 202 };
+eq("count all takes ads on top of ads already counted",
+  look([receipt("a", ad), receipt("b", { ...ad, amount_cents: 205 })], [cost({ ...ad, amount_cents: 407, cadence: "once", start_month: "2026-12-01" })]), [false, false]);
+eq("count all leaves a possible repeat of a monthly bill", look([receipt("a", { amount_cents: 3000 })], [cost()]), [true]);
+eq("a $0 free tier does not hold a receipt back", look([receipt("a")], [cost({ amount_cents: 0 })]), [false]);
+eq("count all leaves an unreadable amount", look([receipt("a", { amount_cents: null })], []), [true]);
 eq("an unreadable amount is shown", review([receipt("a", { amount_cents: null })], [cost()]), [["a", 2629]]);
 
 // Migration 0055

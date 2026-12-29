@@ -66,6 +66,11 @@ export interface Receipt {
 export interface ReceiptToReview extends Receipt {
   /** What the ledger already has for this category and month, if anything. */
   alreadyEntered: number | null;
+  /**
+   * Left out of "Count all": the amount could not be read, or a repeating cost
+   * already covers the month, so this may be the same bill at a new price.
+   */
+  needsLook: boolean;
 }
 
 /**
@@ -111,6 +116,14 @@ export function receiptsToReview(
             (n, c) => n + (costInMonth(c, r.charged_on.slice(0, 7)) ?? 0),
             0,
           ) || null,
+      needsLook:
+        r.amount_cents === null ||
+        costs.some(
+          (c) =>
+            c.category === r.category &&
+            c.cadence !== "once" &&
+            (costInMonth(c, r.charged_on.slice(0, 7)) ?? 0) > 0,
+        ),
     }));
 }
 
