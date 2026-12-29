@@ -26,7 +26,7 @@ the review discussion that amended the spec.
 
 | Decision | Resolution |
 |---|---|
-| Badge semantics | The badge marks a paying vendor who claims and maintains this listing. The user-facing copy is ONLY the words "Vendor verified" (that exact word order, everywhere) — no identity-confirmation claim, no info popover, no extra sentence. Payment is the gate; the badge makes no assertion beyond "vendor verified". |
+| Badge semantics | The badge marks a paying vendor who claims and maintains this listing. The user-facing copy is ONLY the words "Vendor verified" (that exact word order, everywhere) — no identity-confirmation claim, no info popover, no extra sentence. Payment is the gate; the badge makes no assertion beyond "vendor verified". **Amended 2026-12-28 (Kiara):** on the vendor page only, tapping the badge opens a short explainer (`verified-badge-popover.tsx`). |
 | Badge color | Blue check (verified convention), NOT green (green = brand + venue category). Default `#2563EB`; must be visually checked side-by-side against photos-category blue `#378ADD` — a deeper blue + different shape (check-in-circle) is the separation. Badge = icon + "Vendor verified" subtext next to the name. |
 | Badge surfaces | Vendor page header, `vendor-preview-card.tsx` (covers cluster feed, results feed, pin peek, Hub at once). **Never on map pins** — the pin signal budget (dashed/ring/halo) is spent. |
 | Ranking | Verified sorts first **within its partition only**: a new key in `compareRanked()` immediately after the `rank` key (before `matched`). Applies to Explore's results feed + cluster feed (automatic — shared comparator). **The Hub is NOT re-sorted** — it is the couple's own planning space; badge yes, boost no. |
