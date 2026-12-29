@@ -1,11 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { Heart } from "lucide-react";
 import { toast } from "sonner";
 import { captureClient } from "@/lib/analytics/posthog";
 import type { VendorType } from "@/lib/constants/categories";
+import { openSignIn } from "@/lib/auth/sign-in-dialog";
 import { createClient } from "@/lib/supabase/client";
 import {
   SAVED_TOAST,
@@ -34,7 +34,6 @@ export function SaveButton({ vendorId, vendorType, returnTo, variant = "default"
   // Plays the pop on a save here AND on the save completed after sign-in.
   const popping = useJustSaved(vendorId);
   const [loading, setLoading] = useState(false);
-  const router = useRouter();
 
   async function handleSave() {
     if (loading) return;
@@ -47,13 +46,10 @@ export function SaveButton({ vendorId, vendorType, returnTo, variant = "default"
       } = await supabase.auth.getUser();
 
       if (!user) {
-        // Send guests to login, remembering this page so the login back button
-        // returns here instead of defaulting to Explore, and remembering the tap
-        // itself so the save completes once they are signed in
-        // (`lib/saved-vendors.ts`).
+        // Ask guests to sign in over this page, remembering the tap itself so
+        // the save completes once they are signed in (`lib/saved-vendors.ts`).
         rememberPendingSave(vendorId, vendorType);
-        const back = returnTo ?? window.location.pathname + window.location.search;
-        router.push(`/login?from=${encodeURIComponent(back)}`);
+        openSignIn({ returnTo, source: "save" });
         return;
       }
 

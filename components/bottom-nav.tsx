@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Search, Plus, Bookmark } from "lucide-react";
+import { isModifiedClick, openSignIn } from "@/lib/auth/sign-in-dialog";
+import { isKnownGuest } from "@/lib/viewer";
 import { cn } from "@/lib/utils";
 
 const TABS = [
@@ -29,7 +31,17 @@ export function BottomNav() {
           </Link>
         </div>
 
-        <NavItem {...TABS[1]} active={isActive(TABS[1].href)} />
+        {/* The hub needs an account: ask over this page instead of letting its
+            server redirect swap in the full-screen login. */}
+        <NavItem
+          {...TABS[1]}
+          active={isActive(TABS[1].href)}
+          onClick={(e) => {
+            if (isModifiedClick(e) || !isKnownGuest()) return;
+            e.preventDefault();
+            openSignIn({ returnTo: TABS[1].href, source: "hub" });
+          }}
+        />
       </div>
     </nav>
   );
@@ -40,15 +52,18 @@ function NavItem({
   label,
   icon: Icon,
   active,
+  onClick,
 }: {
   href: string;
   label: string;
   icon: typeof Search;
   active: boolean;
+  onClick?: React.MouseEventHandler<HTMLAnchorElement>;
 }) {
   return (
     <Link
       href={href}
+      onClick={onClick}
       className={cn(
         "flex flex-col items-center gap-1 py-1 text-xs transition-colors",
         active ? "text-[#0F6E56]" : "text-muted-foreground",
