@@ -112,6 +112,7 @@ export default async function EditReconPage({
       vendorType={vendor.vendor_type}
       backHref={backHref}
       photos={photos}
+      currentMonth={now.getMonth() + 1}
       currentYear={now.getFullYear()}
       initialValues={{
         vendorType: vendor.vendor_type,

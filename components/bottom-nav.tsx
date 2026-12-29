@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Search, Plus, Bookmark } from "lucide-react";
+import { announceAddTap } from "@/lib/add-recon-tap";
 import { isModifiedClick, openSignIn } from "@/lib/auth/sign-in-dialog";
 import { isKnownGuest } from "@/lib/viewer";
 import { cn } from "@/lib/utils";
@@ -25,6 +26,13 @@ export function BottomNav() {
           <Link
             href="/add"
             aria-label="Add recon"
+            // Already on the form: a link to the same page would do nothing (or
+            // drop the vendor from the URL), so let the form answer the tap.
+            onClick={(e) => {
+              if (isModifiedClick(e) || pathname !== "/add") return;
+              e.preventDefault();
+              announceAddTap();
+            }}
             className="-mt-7 flex h-14 w-14 items-center justify-center rounded-full border-4 border-background bg-[#1D9E75] text-white shadow-sm transition active:scale-95"
           >
             <Plus className="h-6 w-6" />

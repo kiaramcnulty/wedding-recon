@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { CalendarHeart, ChevronLeft, ChevronRight, Loader2, MapPin, Search, SlidersHorizontal } from "lucide-react";
+import { CalendarHeart, ChevronRight, Loader2, MapPin, Search, SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { BrandMark } from "@/components/brand-mark";
@@ -37,7 +37,7 @@ import {
 import { COLORADO_PLACES, foldPlaceName } from "@/lib/search/places";
 import { cn } from "@/lib/utils";
 import { GuidedResults, type ResultsView } from "./guided-results";
-import { StepProgress } from "./step-progress";
+import { PrimaryButton, StepShell } from "./step-shell";
 
 /**
  * The guided first-visit journey (`/start`): venue or town, vendor type, a few
@@ -221,12 +221,12 @@ export function GuidedJourney() {
     );
   }
 
-  // Remounts each step's Shell, so every step arrives with the step-in fade.
+  // Remounts each step's StepShell, so every step arrives with the step-in fade.
   const stepKey = `${state.step}:${state.selectedVendorType ?? ""}`;
 
   if (resumeOffer) {
     return (
-      <Shell key="resume">
+      <StepShell key="resume">
         <h1 className="font-display text-[2rem] font-semibold leading-tight">Welcome back</h1>
         <p className="mt-2 text-muted-foreground">
           Pick up where you left off?
@@ -256,7 +256,7 @@ export function GuidedJourney() {
             Start a new search
           </Button>
         </div>
-      </Shell>
+      </StepShell>
     );
   }
 
@@ -266,8 +266,8 @@ export function GuidedJourney() {
   switch (state.step) {
     case "welcome":
       return (
-        <Shell key={stepKey} progress={progress}>
-          {/* -mt-16 pulls the wash up under the empty back-button row of Shell. */}
+        <StepShell key={stepKey} progress={progress}>
+          {/* -mt-16 pulls the wash up under the empty back-button row of StepShell. */}
           {/* The same sage and blush wash as the welcome popup, fading into the
               page's ivory rather than to white (a white band read as a seam). */}
           <div
@@ -314,12 +314,12 @@ export function GuidedJourney() {
           >
             Skip and browse the map
           </Link>
-        </Shell>
+        </StepShell>
       );
 
     case "venue":
       return (
-        <Shell key={stepKey} progress={progress} onBack={() => go(back)}>
+        <StepShell key={stepKey} progress={progress} onBack={() => go(back)}>
           <VenueStep
             state={state}
             initialQuery={venueQuery}
@@ -329,12 +329,12 @@ export function GuidedJourney() {
             onCityInstead={() => go("city")}
             onContinue={(location) => go(afterLocation(state), { location })}
           />
-        </Shell>
+        </StepShell>
       );
 
     case "city":
       return (
-        <Shell key={stepKey} progress={progress} onBack={() => go(back)}>
+        <StepShell key={stepKey} progress={progress} onBack={() => go(back)}>
           <CityStep
             state={state}
             onPick={(location) => update({ location, cityLocation: location })}
@@ -352,7 +352,7 @@ export function GuidedJourney() {
               })
             }
           />
-        </Shell>
+        </StepShell>
       );
 
     case "category": {
@@ -363,7 +363,7 @@ export function GuidedJourney() {
           ? undefined
           : () => go(back);
       return (
-        <Shell key={stepKey} progress={progress} onBack={onBack}>
+        <StepShell key={stepKey} progress={progress} onBack={onBack}>
           <CategoryStep
             state={state}
             returning={state.status === "completed" && !from}
@@ -373,7 +373,7 @@ export function GuidedJourney() {
             }}
             onEditLocation={() => go(state.hasVenue ? "venue" : "city")}
           />
-        </Shell>
+        </StepShell>
       );
     }
 
@@ -382,7 +382,7 @@ export function GuidedJourney() {
         return null;
       }
       return (
-        <Shell key={stepKey} progress={progress} onBack={() => go(back)}>
+        <StepShell key={stepKey} progress={progress} onBack={() => go(back)}>
           <PrefsStep
             key={state.selectedVendorType}
             state={state}
@@ -394,7 +394,7 @@ export function GuidedJourney() {
               })
             }
           />
-        </Shell>
+        </StepShell>
       );
 
     case "results":
@@ -461,43 +461,6 @@ function backStep(s: JourneyState): JourneyStep {
     default:
       return "welcome";
   }
-}
-
-function Shell({
-  children,
-  onBack,
-  progress,
-}: {
-  children: React.ReactNode;
-  onBack?: () => void;
-  progress?: { step: number; total: number } | null;
-}) {
-  return (
-    // overflow-x-clip: the corner sprig sits a little past the edge and must
-    // not give the page a sideways scroll (clip, not hidden, so no scroll box).
-    <div className="animate-step-in relative mx-auto flex w-full max-w-[480px] flex-1 flex-col overflow-x-clip px-5 pb-10 pt-4">
-      {/* A fine-line sprig in the top corner, like the welcome popup. */}
-      <Sprig className="pointer-events-none absolute -right-2 -top-1 w-28 rotate-180 text-brand-ink/20" />
-      {/* z-10: the welcome step pulls its wash up under this row. */}
-      <div className="relative z-10 mb-4 h-8">
-        {onBack && (
-          <Button variant="ghost" size="sm" className="-ml-2 h-8" onClick={onBack}>
-            <ChevronLeft className="size-4" /> Back
-          </Button>
-        )}
-        {/* Centred on the screen, not after Back, so it holds still from step
-            to step whether or not there is a Back button. */}
-        {progress && (
-          <StepProgress {...progress} className="absolute left-1/2 top-0.5 -translate-x-1/2" />
-        )}
-      </div>
-      <div className="relative flex flex-1 flex-col">{children}</div>
-    </div>
-  );
-}
-
-function PrimaryButton(props: React.ComponentProps<typeof Button>) {
-  return <Button size="lg" {...props} className={cn("mt-8 h-12 w-full text-base", props.className)} />;
 }
 
 /** Optional wedding month + year, shared by the two location steps. */

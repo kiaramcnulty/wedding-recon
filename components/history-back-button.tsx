@@ -17,7 +17,7 @@ import { ChevronLeft } from "lucide-react";
  * and we `replace` — pushing would leave a dead entry that walks the user
  * right back into the form.
  */
-export function HistoryBackButton({
+export function useHistoryBack({
   cameFromApp,
   fallback,
 }: {
@@ -25,14 +25,20 @@ export function HistoryBackButton({
   fallback: string;
 }) {
   const router = useRouter();
+  return () => {
+    if (cameFromApp && window.history.length > 1) router.back();
+    else router.replace(fallback);
+  };
+}
+
+/** The arrow button for a form page's header; see `useHistoryBack`. */
+export function HistoryBackButton(props: { cameFromApp: boolean; fallback: string }) {
+  const goBack = useHistoryBack(props);
   return (
     <button
       type="button"
       aria-label="Go back"
-      onClick={() => {
-        if (cameFromApp && window.history.length > 1) router.back();
-        else router.replace(fallback);
-      }}
+      onClick={goBack}
       className="-ml-1 flex items-center justify-center rounded-full p-1 text-muted-foreground transition-colors hover:text-foreground"
     >
       <ChevronLeft className="size-5" />

@@ -30,6 +30,7 @@ interface EditReconFormProps {
   backHref: string | null;
   /** Existing photos — displayed read-only; editing is text-only for now. */
   photos: { id: string; thumb: string }[];
+  currentMonth: number;
   currentYear: number;
   initialValues: ReconFormValues;
 }
@@ -42,6 +43,7 @@ export function EditReconForm({
   vendorType,
   backHref,
   photos,
+  currentMonth,
   currentYear,
   initialValues,
 }: EditReconFormProps) {
@@ -118,6 +120,7 @@ export function EditReconForm({
           errors={errors}
           lockVendorType
           vendorType={vendorType}
+          currentMonth={currentMonth}
           currentYear={currentYear}
         />
 
