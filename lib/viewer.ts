@@ -123,6 +123,11 @@ const getSnapshot = () => state;
 // and React re-renders with the real viewer right after.
 const getServerSnapshot = (): State => undefined;
 
+/** Definitely signed out, as opposed to not resolved yet. For event handlers. */
+export function isKnownGuest(): boolean {
+  return state === null;
+}
+
 /** The current viewer, or null while unknown or signed out (both render as public). */
 export function useViewer(): Viewer | null {
   return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot) ?? null;

@@ -7,6 +7,7 @@ import { UserRound, LogIn, LogOut, X, Mail, Info, Store } from "lucide-react";
 
 import { captureClient } from "@/lib/analytics/posthog";
 import { LANDING_HREF } from "@/lib/landing/nav";
+import { isModifiedClick, openSignIn } from "@/lib/auth/sign-in-dialog";
 import { createClient } from "@/lib/supabase/client";
 import { signOut } from "@/app/(auth)/actions";
 import { clearJourneyOnSignOut } from "@/lib/search/journey-sync";
@@ -182,6 +183,12 @@ export function ProfileMenu({ className }: { className?: string }) {
                 </div>
                 <Link
                   href="/login"
+                  onClick={(e) => {
+                    if (isModifiedClick(e)) return;
+                    e.preventDefault();
+                    setOpen(false);
+                    openSignIn({ source: "profile_menu" });
+                  }}
                   className={cn(buttonVariants({ size: "lg" }), "w-full gap-2")}
                 >
                   <LogIn className="size-4" />

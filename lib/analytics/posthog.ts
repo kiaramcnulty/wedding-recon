@@ -103,6 +103,16 @@ export function captureImpression(
   captureClient("vendor_impression", properties);
 }
 
+/** What asked a guest to sign in. `resume`: reopened after a reload mid-code. */
+export type SignInSource =
+  | "save"
+  | "report"
+  | "profile_menu"
+  | "welcome_popup"
+  | "hub"
+  | "add_recon"
+  | "resume";
+
 /**
  * The client-side engagement events and their property shapes. Conversions
  * are intentionally absent — they live server-side.
@@ -153,6 +163,9 @@ type ClientEvents = {
     position: number | null;
     verified: boolean;
   };
+  /** The sign-in overlay opened. It has no URL, so this replaces the `/login`
+   *  pageview those prompts used to produce. */
+  sign_in_opened: { source: SignInSource };
   /** Real browser arrival from a Muse connector result; separate from first-touch. */
   muse_arrival: { landing_path: string; campaign: string | null };
   /** Guided journey (/start): a screen was reached. Coarse on purpose, no location. */

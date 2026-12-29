@@ -1,4 +1,5 @@
 import { IdentifyUser } from "@/components/analytics/identify-user";
+import { SignInDialog } from "@/components/auth/sign-in-dialog";
 import { BottomNav } from "@/components/bottom-nav";
 import { MarkVisited } from "@/components/mark-visited";
 import { ResumePublishWatcher } from "@/components/resume-publish-watcher";
@@ -23,6 +24,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       <ResumePublishWatcher />
       {/* Guided-journey welcome / welcome-back popups. */}
       <WelcomePopup />
+      {/* The sign-in overlay every guest prompt opens. */}
+      <SignInDialog />
       {/* Keeps a signed-in couple's journey answers on their account. */}
       <JourneySyncMount />
       <main className="flex flex-1 flex-col">{children}</main>

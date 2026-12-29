@@ -15,6 +15,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { CATEGORIES } from "@/lib/constants/categories";
+import { getPendingOtpEmail } from "@/lib/auth/pending-otp";
+import { isModifiedClick, openSignIn } from "@/lib/auth/sign-in-dialog";
 import { createClient } from "@/lib/supabase/client";
 import { GUIDED_TYPES } from "@/lib/search/guided";
 import { JOURNEY_HREF, journeyProgress, journeyStarted, loadJourney } from "@/lib/search/journey-state";
@@ -130,13 +132,15 @@ export function WelcomePopup() {
       .then(({ data }) => Boolean(data?.claims))
       .catch(() => false);
 
-    if (hasWelcomeResume()) {
+    if (hasWelcomeResume() || getPendingOtpEmail()) {
       // Back from the popup's sign-in link: a new account picks up the welcome
       // screen, a returning one gets welcome back, whatever the daily limits.
       // Still signed out (they backed out of sign-in): the usual rules.
       session.then((isSignedIn) => {
         if (cancelled) return;
-        if (isSignedIn) open(takeWelcomeResume(), true);
+        if (isSignedIn) open(takeWelcomeResume() ?? decide(), true);
+        // Mid sign-in: the code step is reopening, and must not be covered.
+        else if (getPendingOtpEmail()) return;
         else {
           // Back in the app still signed out: that sign-in was abandoned, so
           // the mark must not pop a screen after some later, unrelated one.
@@ -163,9 +167,12 @@ export function WelcomePopup() {
     <div className="border-t px-6 py-4 text-center text-sm">
       <Link
         href={`/login?from=${encodeURIComponent(returnTo)}`}
-        onClick={() => {
+        onClick={(e) => {
           markWelcomeResume();
+          if (isModifiedClick(e)) return;
+          e.preventDefault();
           close();
+          openSignIn({ returnTo, source: "welcome_popup" });
         }}
         className="inline-flex items-center gap-1 font-medium text-brand-ink underline-offset-4 hover:underline"
       >
