@@ -1,10 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { Flag } from "lucide-react";
 import { toast } from "sonner";
 import { reportReconEntry } from "@/app/(app)/vendor/[id]/actions";
+import { openSignIn } from "@/lib/auth/sign-in-dialog";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -27,7 +27,6 @@ export function ReportButton({ reconEntryId }: ReportButtonProps) {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const router = useRouter();
 
   async function handleSubmit() {
     if (submitting) return;
@@ -40,7 +39,7 @@ export function ReportButton({ reconEntryId }: ReportButtonProps) {
 
       if (!result.ok && result.reason === "signin") {
         setOpen(false);
-        router.push("/login");
+        openSignIn({ source: "report" });
         return;
       }
 

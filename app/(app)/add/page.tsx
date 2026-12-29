@@ -22,6 +22,13 @@ import {
   type ReconDraft,
 } from "@/lib/recon-draft";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -46,6 +53,7 @@ import {
   getPendingOtpEmail,
   setPendingOtpEmail,
 } from "@/lib/auth/pending-otp";
+import { openSignIn } from "@/lib/auth/sign-in-dialog";
 import { useIsStandalone } from "@/lib/use-standalone";
 import { BrandFooter } from "@/components/brand-lockup";
 import { ProfileMenu } from "@/components/profile-menu";
@@ -263,8 +271,8 @@ function AddReconForm() {
       // Reopen the code screen for a guest who sent themselves a code, left to
       // read it, and came back to a cold start (routine on iOS, which discards
       // backgrounded PWAs). Gated on the draft still being there: without it
-      // there is nothing left to publish, so the form is the honest screen and
-      // /login is the place to sign in.
+      // there is nothing left to publish, so the code came from the sign-in
+      // overlay and goes back to it.
       if (!isResume && !user) {
         const pending = getPendingOtpEmail();
         if (pending) {
@@ -275,7 +283,7 @@ function AddReconForm() {
             setSentTo(pending);
             rehydrateForm(draft);
           } else {
-            clearPendingOtpEmail();
+            openSignIn({ returnTo: null, source: "resume" });
           }
         }
       }
@@ -454,7 +462,8 @@ function AddReconForm() {
       } = await supabase.auth.getUser();
       if (!user) {
         // Session lapsed between mount and submit.
-        window.location.href = "/login";
+        setIsSubmitting(false);
+        openSignIn({ source: "add_recon" });
         return;
       }
       const media = await uploadReconImages(supabase, user.id, images);
@@ -496,48 +505,52 @@ function AddReconForm() {
   // the resume flag set at submit time and routes to /add?resume=1 to publish.
   // Deliberately NOT a direct jump to ?resume=1: that would skip onboarding for
   // a new account, publishing under a placeholder username with no TOS accepted.
-  if (sentTo) {
-    return (
-      <div className="mx-auto flex w-full max-w-[760px] flex-1 flex-col items-center justify-center gap-4 px-4 py-16">
-        <div className="flex size-12 items-center justify-center rounded-full bg-primary/10">
-          <Mail className="size-6 text-primary" />
-        </div>
-        <div className="space-y-1.5 text-center">
-          <h1 className="font-heading text-lg font-semibold">Check your email</h1>
-          <p className="mx-auto max-w-sm text-sm text-muted-foreground">
+  //
+  // An overlay, so the recon they just wrote stays visible behind it.
+  const leaveCodeStep = () => {
+    clearPendingOtpEmail();
+    setSentTo(null);
+    setIsSubmitting(false);
+  };
+  const codeDialog = (
+    <Dialog
+      open={sentTo !== null}
+      onOpenChange={(open, details) => {
+        // A stray tap beside the card must not throw away a code on its way.
+        if (!open && details.reason !== "outside-press") leaveCodeStep();
+      }}
+    >
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+        <DialogHeader>
+          <div className="flex size-10 items-center justify-center rounded-full bg-primary/10">
+            <Mail className="size-5 text-primary" />
+          </div>
+          <DialogTitle>Check your email</DialogTitle>
+          <DialogDescription>
             We sent a sign-in code to <strong>{sentTo}</strong>. Enter it here to
             finish saving — your recon, including photos, is stored in this app,
             so this is where it has to be published from.
-          </p>
-        </div>
-
-        <div className="w-full max-w-xs">
-          <OtpCodeForm
-            email={sentTo}
-            // Back to the recon form, which the draft rehydrate has already
-            // refilled — so this is "let me change the address" (or just get out
-            // of here), not "start over". The draft stays in IndexedDB either
-            // way; only the send is undone.
-            backLabel="Back to your recon"
-            onBack={() => {
-              clearPendingOtpEmail();
-              setSentTo(null);
-              setIsSubmitting(false);
-            }}
-          />
-        </div>
-
-        <p className="mx-auto max-w-sm text-center text-xs text-muted-foreground">
+          </DialogDescription>
+        </DialogHeader>
+        {/* Back to the recon form with everything still in it. The draft stays
+            in IndexedDB either way; only the send is undone. */}
+        <OtpCodeForm
+          email={sentTo ?? ""}
+          backLabel="Back to your recon"
+          onBack={leaveCodeStep}
+        />
+        <p className="text-center text-xs text-muted-foreground">
           {isStandalone
             ? "Do not use the link in the email — it opens in your browser, which cannot see the recon you just wrote here."
             : "The email also has a link, but open it in this same browser or your saved recon will not be there."}
         </p>
-      </div>
-    );
-  }
+      </DialogContent>
+    </Dialog>
+  );
 
   return (
     <div className="mx-auto flex w-full max-w-[760px] flex-1 flex-col">
+      {codeDialog}
       {/* Header */}
       <header className="flex items-center gap-2 border-b px-4 py-3">
         {/* Steps back through history rather than linking to `backHref`: a

@@ -15,7 +15,7 @@ Mobile-first PWA for engaged couples to (1) explore local wedding vendors on a m
 | Vendor page: ISR caching + what is decided per viewer, photo strip, external-link overlay | `docs/notes/vendor-page.md` |
 | Landing page, first-visit routing, SEO | `docs/notes/landing-and-seo.md` |
 | Sign-in (the CODE leads, not the link) and `from` navigation | `docs/notes/auth-and-navigation.md` |
-| Admin flag, the Vendor Verification paid tier / portal, the public `/for-vendors` entry point | `docs/notes/admin-and-portal.md` |
+| Admin flag, the unit economics dashboard, the Vendor Verification paid tier / portal, the public `/for-vendors` entry point | `docs/notes/admin-and-portal.md` |
 | Analytics: PostHog + first-party attribution | `docs/notes/analytics.md` |
 | Vercel function CPU (Hobby's 4 CPU-hours): what a visit costs, where the proxy runs, prefetch + map cache rules | `docs/notes/function-cpu.md` |
 | React/UI/Supabase/form patterns and the expensive gotchas | `docs/notes/app-patterns.md` |
@@ -52,7 +52,7 @@ Copy `.env.example` → `.env.local` and fill in. See `SETUP.md` for how to obta
 - `npm run build` -- production build (**must pass before commit**).
 - **A commit that changes nothing deployed does not deploy**: `vercel.json`'s `ignoreCommand` (`scripts/vercel-ignore-build.sh`) skips the Vercel build when every file changed since the last successful deployment is a top-level `*.md`, or under `docs/`, `scripts/`, `supabase/`, `data/`, `recon/`, `mockups/`, `outreach/`, `analytics/`, the skill trees or `.github/`. Each deploy restarts the CDN cache, which costs function CPU (`docs/notes/function-cpu.md`). If a merge "didn't deploy", that is why; anything outside the list deploys as normal.
 - `npm run lint` -- eslint. Must be clean; one known-benign warning remains (`watch()` in `app/(app)/add/page.tsx`, react-hook-form + React Compiler).
-- `npm test` -- the node check scripts in `scripts/test-*.mjs` (~270 assertions), preceded by a staleness check on the Codex mirrors. Run after touching filter matching, list ordering, the RPC fan-out, bbox snapping, the verification SQL, the bot-recon gates, the vendor page cache and its revalidating writes, or page metadata (canonicals, `openGraph`; see `docs/notes/landing-and-seo.md`) -- these are the only executable checks on those rules.
+- `npm test` -- the node check scripts in `scripts/test-*.mjs` (~270 assertions), preceded by a staleness check on the Codex mirrors. Run after touching filter matching, list ordering, the RPC fan-out, bbox snapping, the verification SQL, the bot-recon gates, the unit economics maths or receipt script, the vendor page cache and its revalidating writes, or page metadata (canonicals, `openGraph`; see `docs/notes/landing-and-seo.md`) -- these are the only executable checks on those rules.
 - `npm run sync-codex` -- regenerate the Codex mirrors from `.claude/`. See the Skills section.
 - `npm run check:stripe-webhook` -- **network + Stripe**, deliberately outside `npm test`. Asserts the live Stripe webhook is reachable with **no redirect** (the apex 308s and Stripe does not follow it), registered at the canonical `www` URL, and subscribed to every `HANDLED_EVENT_TYPES` entry. Run after touching the webhook, the domain config, or the Stripe dashboard. **A test-mode key proves nothing about live mode** -- pass a live key. Weekly in `.github/workflows/stripe-webhook-check.yml`; the outage it comes from is in `docs/notes/admin-and-portal.md`.
 

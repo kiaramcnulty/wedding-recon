@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { BrandFooter } from "@/components/brand-lockup";
+import { ExternalLink } from "@/components/external-link";
 
 export const metadata: Metadata = {
   title: "Privacy policy",
@@ -23,9 +24,12 @@ export const metadata: Metadata = {
  * no secret (lib/analytics/attribution.ts), browser location is never sent to
  * us (app/(app)/explore/page.tsx keeps it in component state), and card
  * details never reach our servers (Stripe Checkout; vendor_subscriptions
- * stores only Stripe ids and a status).
+ * stores only Stripe ids and a status). The Meta pixel sends one PageView per
+ * load of a public couple-facing page, with automatic events and advanced
+ * matching off (lib/analytics/meta-pixel.ts; the second is also a setting in
+ * Meta Events Manager and must stay off for this page to be true).
  */
-const LAST_UPDATED = "September 20, 2026";
+const LAST_UPDATED = "December 27, 2026";
 
 export default function PrivacyPage() {
   return (
@@ -39,8 +43,10 @@ export default function PrivacyPage() {
           Wedding Recon is a community tool for engaged couples. We collect as
           little as we can get away with: an email address so you can sign in, a
           username, and whatever recon you choose to post. We do not sell your
-          personal information, we do not run ads, and we do not record your
-          screen or your browsing outside this site.
+          personal information for money, we do not show ads on this site, and
+          we do not record your screen. We do advertise Wedding Recon on
+          Facebook and Instagram, and we tell Meta when someone visits certain
+          pages so we can see whether those ads work.
         </p>
       </section>
 
@@ -77,6 +83,18 @@ export default function PrivacyPage() {
           saved, a vendor page opened) through PostHog, our analytics provider.
           Blanket click tracking and session recording are both switched off, and
           anonymous visitors stay anonymous to PostHog until they sign in.
+        </p>
+        <p className="text-sm text-muted-foreground leading-relaxed">
+          <strong className="font-medium text-foreground">
+            Advertising measurement.
+          </strong>{" "}
+          Our home page, vendor search, and vendor pages load the Meta pixel, a
+          small piece of code from Meta (Facebook and Instagram). When one of
+          those pages loads, Meta receives the page address, the page that sent
+          you there, your IP address, browser and device details, and Meta
+          cookie identifiers. This happens whether or not you came from an ad,
+          and Meta may link it to your Facebook or Instagram account. We do not
+          send Meta your name, email, saved vendors, or recon.
         </p>
         <p className="text-sm text-muted-foreground leading-relaxed">
           <strong className="font-medium text-foreground">
@@ -138,7 +156,9 @@ export default function PrivacyPage() {
           To sign you in and keep your account secure; to show your recon and
           saved vendors back to you and to the community; to moderate reported
           content; to understand which parts of the product people actually use
-          and where new couples are finding us; and to bill vendors who subscribe
+          and where new couples are finding us; to measure our Facebook and
+          Instagram ads and show them to people likely to be interested; and to
+          bill vendors who subscribe
           to a verified listing.
         </p>
       </section>
@@ -146,8 +166,18 @@ export default function PrivacyPage() {
       <section className="space-y-3">
         <h2 className="text-lg font-medium">Who we share it with</h2>
         <p className="text-sm text-muted-foreground leading-relaxed">
-          We do not sell your personal information or share it for advertising.
-          We use a small number of service providers who process data on our
+          We do not sell your personal information for money. We share the visit
+          information described under &ldquo;Advertising measurement&rdquo; with{" "}
+          <strong className="font-medium text-foreground">Meta</strong>, which
+          uses it to measure and target our ads and may also use it for its own
+          purposes under{" "}
+          <ExternalLink
+            href="https://www.facebook.com/privacy/policy/"
+            className="underline underline-offset-4 hover:text-foreground"
+          >
+            its privacy policy
+          </ExternalLink>
+          . We also use a small number of service providers who process data on our
           behalf: <strong className="font-medium text-foreground">Supabase</strong>{" "}
           (database, authentication, photo storage),{" "}
           <strong className="font-medium text-foreground">Vercel</strong>{" "}
@@ -168,8 +198,9 @@ export default function PrivacyPage() {
           We use a session cookie to keep you signed in, the first-touch source
           cookie described above, PostHog&rsquo;s analytics cookie, and a
           first-party preference cookie that records for up to one year only
-          that this browser has used the product. There are no advertising or
-          cross-site tracking cookies. You can clear or block cookies in your
+          that this browser has used the product. The Meta pixel also sets
+          advertising cookies, and Meta may read its own cookies to recognize
+          you across sites. You can clear or block cookies in your
           browser; sign-in will stop working without the session cookie.
           Connector API routes neither require nor set browser cookies.
         </p>
@@ -200,8 +231,8 @@ export default function PrivacyPage() {
         <p className="text-sm text-muted-foreground leading-relaxed">
           Depending on where you live — including Colorado, where we are based —
           you may have the right to access, correct, delete, or receive a copy of
-          your personal data, and to opt out of its sale or of profiling (we do
-          neither). Email us and we will action the request; we will not treat
+          your personal data, and to opt out of its sale, of targeted
+          advertising, or of profiling. Email us and we will action the request; we will not treat
           you differently for making one. If you are unhappy with our response,
           Colorado residents can raise it with the Colorado Attorney General.
         </p>

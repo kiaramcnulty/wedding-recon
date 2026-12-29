@@ -10,6 +10,24 @@ Vendor Verification paid tier a vendor uses to claim and dress up their listing.
 - **Not extended to flagged/removed entries.** The edit surface only appears on the active entries the vendor page lists, and RLS SELECT already hides non-active foreign entries from an admin, so admin editing matches exactly where the existing edit UI lives. Widening to moderation (read/edit flagged) would need SELECT-policy changes too — out of scope for now.
 
 
+### Unit economics (`/portal/admin/economics`, 2026-12-25)
+Admin-only revenue and costs: this month, by month, and cumulative. Same gate as the claims page (404 for a non-admin); linked from `/portal` for admins.
+- **Revenue is read from Stripe, not our database** (`lib/economics/stripe.ts`), from balance transactions, because that one list holds charges, refunds, disputes and the fee Stripe kept. Nothing is mirrored, so a missed webhook cannot make revenue wrong. Stripe fees are counted as a cost automatically.
+- **Every other cost is typed in** to `business_costs` (migration `0054`): once, monthly or yearly. Email receipts can add rows too, below.
+- **Revenue is spread, costs are not** (Kiara, 2026-12-27; it was cash basis before). A $120 payment is $20 a month for six months from the month it was charged; "Cash collected" keeps the cash figure. A refund or dispute is matched to its charge: the months still to come lose their share, and what was already counted comes off the refund month. Costs, Stripe fees included, count in the month they were charged. The six months is `TERM_MONTHS`: **change it if a plan with another length is ever sold**. Months turn over at midnight Pacific (`BUSINESS_TIME_ZONE`).
+- **No projection**, by request: the months, charts and totals stop at the current month. **Future booked revenue** (Kiara, 2026-12-27) is not one: it is the unearned part of payments already made, after refunds, and never assumes a renewal. **Monthly recurring revenue** is active subscriptions × `MONTHLY_PRICE_CENTS`, so **change that with the price**; a vendor who cancelled but has paid time left still counts until Stripe ends the subscription.
+- **The Stripe read is kept (`unstable_cache`) and fetched again when it is over 7 days old, or on the Refresh button.** The page shows when it was fetched. If Stripe is down, the old numbers stay. The refresh is a route plus a page reload (`economics/refresh/route.ts`), not a Server Action, which hung. A deploy or a cache eviction can also cause a fetch. The ledger actions must not call `revalidatePath`, which would drop it too.
+- **No entry is not zero.** An absent entry shows as a dash and a never-used category is named in a notice; a free tier is entered as $0 monthly. If Stripe or the ledger cannot be read, totals are hidden instead of shown wrong.
+- **A price change is two rows**: end the old one, add the new one. Editing the amount would rewrite past months.
+- The maths is `lib/economics/model.ts`, pure, checked by `scripts/test-economics.mjs`.
+- **After a ledger write, use `useRefresh()` (`components/portal/economics/use-refresh.ts`), not a bare `router.refresh()`**, which left the old totals up about one time in eight.
+- **Receipts come from an Apps Script, so the site never holds a Gmail key** (`scripts/receipts-apps-script/`, setup in its README; `lib/economics/receipts.ts`; migration `0055`). The script runs in the owner's Google account, matches a fixed sender list, and returns only service, amount, date, receipt number and message id. **Do not swap it for Gmail OAuth, and do not add subjects or bodies to the reply**: protecting the rest of the inbox is why it exists.
+  - **A receipt counts only when an admin counts it**, because an email can be misread or faked. Counting adds a `once` row to `business_costs`. A receipt the ledger already covers (same category, month and amount) is not shown.
+  - **Count all** (Meta bills in small steps, so many a day) takes every receipt except those with no readable amount and those in a month a repeating cost already covers, which may be the same bill at a new price.
+  - Same 7-day rule and Refresh button as Stripe. A failed check is recorded too, so a broken script is not retried on every open; the page says it failed.
+  - The Google, Supabase, Cloudflare and Meta patterns come from real emails. Meta bills another address, which auto-forwards its receipts; a hand-forwarded one has the wrong sender and is ignored. **Google Ads, Vercel, Resend, PostHog and Anthropic are guesses** until a real receipt is seen. The live script is a pasted copy: editing the repo file changes nothing until it is pasted and redeployed.
+  - `scripts/test-receipts.mjs` runs the real `Code.gs` against made-up emails.
+
 ## Vendor Verification -- the paid tier (migrations `0042`-`0048`)
 
 **Shipped and deployed.** Merged as PR #57 on 2026-09-13; `/portal` is live in
