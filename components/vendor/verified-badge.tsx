@@ -2,9 +2,10 @@ import { BadgeCheck } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /**
- * The Vendor Verification badge: a blue check + "Vendor verified", and nothing
- * else — no popover, no tooltip, no identity claim (locked decision, see
- * docs/vendor-verification-plan.md). One component everywhere the badge shows:
+ * The Vendor Verification badge: a blue check + "Vendor verified". Purely
+ * visual; the vendor-page header wraps it in `VerifiedBadgePopover`, which
+ * explains it on tap (2026-12-28, replacing the original "no popover"
+ * decision in docs/vendor-verification-plan.md). One component everywhere the badge shows:
  * the vendor-page header, the preview card (all four surfaces), the Hub, the
  * search dropdown and the portal.
  *

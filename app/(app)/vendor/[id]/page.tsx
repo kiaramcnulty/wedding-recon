@@ -23,7 +23,7 @@ import type { ReconEntryWithDetails } from "@/lib/types";
 import { VendorPhotos } from "@/components/vendor/vendor-photos";
 import { ReconCard } from "@/components/vendor/recon-card";
 import { AddReconLink, ReconSlot } from "@/components/vendor/recon-slot";
-import { VerifiedBadge } from "@/components/vendor/verified-badge";
+import { VerifiedBadgePopover } from "@/components/vendor/verified-badge-popover";
 import { VerifyBusinessLink } from "@/components/portal/verify-business-link";
 import {
   VendorListingContent,
@@ -409,7 +409,7 @@ export default async function VendorPage({ params }: VendorPageProps) {
               <span className="text-xs font-medium" style={{ color: colorHex }}>
                 {categoryLabel}
               </span>
-              {isVerified && <VerifiedBadge />}
+              {isVerified && <VerifiedBadgePopover />}
             </div>
           </div>
 
