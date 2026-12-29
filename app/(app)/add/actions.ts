@@ -1,11 +1,12 @@
 "use server";
 
-import { redirect, RedirectType } from "next/navigation";
 import { captureServer } from "@/lib/analytics/posthog-server";
 import { markMapFresh } from "@/lib/map/fresh-server";
 import { createClient } from "@/lib/supabase/server";
 import { normalizeRegion } from "@/lib/normalize-region";
 import { MANUAL_LOCATION_ERROR } from "@/lib/vendor/manual-entry";
+import { EMPTY_RECON_ERROR, findOwnRecon } from "@/lib/recon-entry";
+import { usesServiceRegion } from "@/lib/constants/categories";
 import type { VendorType, ReconType } from "@/lib/constants/categories";
 import { vendorPath as toVendorPath } from "@/lib/vendors/slug";
 import { revalidateVendorPage } from "@/lib/vendors/revalidate";
@@ -58,21 +59,41 @@ export interface CreateReconInput {
 }
 
 /**
+ * What a save came to. Returned, never thrown: production masks the message of
+ * an error thrown from a Server Action, so the form could not show it.
+ */
+export type CreateReconResult =
+  | { ok: true; href: string }
+  /** The author already has recon on this vendor; one entry each (0028). */
+  | { ok: false; reason: "duplicate"; entryId: string }
+  | { ok: false; reason: "error"; message: string };
+
+const fail = (message: string): CreateReconResult => ({ ok: false, reason: "error", message });
+const SAVE_FAILED = "We couldn't save your recon. Please try again.";
+
+/**
  * Server Action: resolve canonical vendor, insert the recon entry, record its
- * (already-uploaded) media, auto-save the vendor to the hub, then redirect to
- * the vendor page.
+ * (already-uploaded) media, auto-save the vendor to the hub, then return
+ * the vendor page URL. The form navigates, not a redirect() here: it first has
+ * to step back past its own history entries (see use-step-history.ts).
  *
  * Photos are compressed and uploaded to Storage client-side (see
  * lib/recon-upload.ts); this action receives only their storage paths in
  * `input.media`, so image bytes never hit the Server Action body limit.
  */
-export async function createRecon(input: CreateReconInput) {
+export async function createRecon(input: CreateReconInput): Promise<CreateReconResult> {
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
 
-  if (!user) redirect("/login");
+  if (!user) return fail("Please sign in to save your recon.");
+
+  // The form asks for this too; an action is callable without the form.
+  const hasContent =
+    [input.priceText, input.priceDetails, input.notes].some((t) => t?.trim()) ||
+    (input.media ?? []).some((m) => m.path);
+  if (!hasContent) return fail(EMPTY_RECON_ERROR);
 
   // ── 1. Resolve canonical vendor id ───────────────────────────────────────
   let vendorId = input.vendorId;
@@ -112,7 +133,10 @@ export async function createRecon(input: CreateReconInput) {
           .select("id")
           .single();
 
-        if (error) throw new Error(`Vendor insert error: ${error.message}`);
+        if (error) {
+          console.error("[createRecon] vendor insert failed:", error.message);
+          return fail(SAVE_FAILED);
+        }
         vendorId = inserted.id as string;
       }
     } else {
@@ -120,12 +144,12 @@ export async function createRecon(input: CreateReconInput) {
       const name = (input.manualName ?? "").trim();
       const city = (input.manualCity ?? "").trim();
 
-      if (!name) throw new Error("Vendor name is required");
+      if (!name) return fail("Vendor name is required");
       // A vendor with no point cannot be found: not on the Explore map, not in
       // vendor search. The form blocks this too, but an action is callable
       // without the form. See lib/vendor/manual-entry.ts.
       if (input.manualLat == null || input.manualLng == null) {
-        throw new Error(MANUAL_LOCATION_ERROR);
+        return fail(MANUAL_LOCATION_ERROR);
       }
 
       // Blank city has to match a NULL city, not the empty string: `ilike` on
@@ -161,13 +185,30 @@ export async function createRecon(input: CreateReconInput) {
           .select("id")
           .single();
 
-        if (error) throw new Error(`Vendor insert error: ${error.message}`);
+        if (error) {
+          console.error("[createRecon] vendor insert failed:", error.message);
+          return fail(SAVE_FAILED);
+        }
         vendorId = inserted.id as string;
       }
     }
   }
 
-  if (!vendorId) throw new Error("Could not resolve vendor");
+  if (!vendorId) return fail(SAVE_FAILED);
+
+  // The vendor's own type wins over the one the form sent, which only sets it
+  // for a vendor created above. The slug is set by the database on insert
+  // (migration 0052), so look it up rather than guess it. A miss falls back to
+  // the id, which the vendor page redirects: one extra hop, never a dead end.
+  const { data: vendorRow } = await supabase
+    .from("vendors")
+    .select("slug, vendor_type")
+    .eq("id", vendorId)
+    .maybeSingle();
+  const vendorType = (vendorRow?.vendor_type as VendorType | undefined) ?? input.vendorType;
+
+  const ownEntryId = await findOwnRecon(supabase, user.id, vendorId);
+  if (ownEntryId) return { ok: false, reason: "duplicate", entryId: ownEntryId };
 
   // ── 2. Insert recon_entry ─────────────────────────────────────────────────
   const { data: reconEntry, error: reconError } = await supabase
@@ -180,14 +221,26 @@ export async function createRecon(input: CreateReconInput) {
       recon_collected_year: input.collectedYear,
       price_text: input.priceText?.trim() || null,
       price_details: input.priceDetails?.trim() || null,
-      service_region: input.serviceRegion?.trim() || null,
+      // A venue has no service region; the form can still hold one typed
+      // before the vendor type was changed.
+      service_region: usesServiceRegion(vendorType)
+        ? input.serviceRegion?.trim() || null
+        : null,
       notes: input.notes?.trim() || null,
       status: "active",
     })
     .select("id")
     .single();
 
-  if (reconError) throw new Error(`Recon insert error: ${reconError.message}`);
+  if (reconError) {
+    // Unique violation: another tab saved first.
+    if (reconError.code === "23505") {
+      const entryId = await findOwnRecon(supabase, user.id, vendorId);
+      if (entryId) return { ok: false, reason: "duplicate", entryId };
+    }
+    console.error("[createRecon] recon insert failed:", reconError.message);
+    return fail(SAVE_FAILED);
+  }
   const reconId = reconEntry.id as string;
 
   // ── 3. Record uploaded media → recon_media rows ───────────────────────────
@@ -233,12 +286,10 @@ export async function createRecon(input: CreateReconInput) {
     .upsert({ user_id: user.id, vendor_id: vendorId }, { onConflict: "user_id,vendor_id" });
 
   // ── 5. Conversion event ───────────────────────────────────────────────────
-  // Server-side: the redirect() below throws NEXT_REDIRECT, so there is no
-  // client "resolved successfully" moment to hook, and a server event can't be
-  // ad-blocked. This is the single choke point for BOTH the normal submit and
+  // Server-side: a server event can't be ad-blocked. This is the single choke point for BOTH the normal submit and
   // the guest-resume path (both call createRecon). No-ops without a PostHog key.
   await captureServer(user.id, "recon_saved", {
-    vendor_type: input.vendorType,
+    vendor_type: vendorType,
     photo_count: input.media?.length ?? 0,
   });
 
@@ -246,7 +297,7 @@ export async function createRecon(input: CreateReconInput) {
   // recon count there now rather than in an hour (lib/map/fresh.ts).
   await markMapFresh();
 
-  // ── 6. Redirect to vendor page ────────────────────────────────────────────
+  // ── 6. Where to land: the vendor page ─────────────────────────────────────
   // Keep the return context so the vendor page back button still reaches
   // Explore/Hub: reuse the vendor URL when the form came from it, otherwise
   // hand the origin page on as its `from`. Internal paths only.
@@ -254,26 +305,17 @@ export async function createRecon(input: CreateReconInput) {
     input.returnTo?.startsWith("/") && !input.returnTo.startsWith("//")
       ? input.returnTo
       : null;
-  // The slug is set by the database on insert (migration 0052), so look it up
-  // rather than guess it. A miss falls back to the id, which the vendor page
-  // redirects: one extra hop, never a dead end.
-  const { data: slugRow } = await supabase
-    .from("vendors")
-    .select("slug")
-    .eq("id", vendorId)
-    .maybeSingle();
-  const vendorPath = toVendorPath({ id: vendorId, slug: slugRow?.slug });
-  // The vendor page is a cached render (ISR); expire it so the redirect below
+  const vendorPath = toVendorPath({ id: vendorId, slug: vendorRow?.slug });
+  // The vendor page is a cached render (ISR); expire it so the form
   // lands on a page that already shows this entry (and so does everyone
   // else's next visit). Also clears a cached "not found" for a vendor this
   // save just created.
-  await revalidateVendorPage({ id: vendorId, slug: slugRow?.slug });
+  await revalidateVendorPage({ id: vendorId, slug: vendorRow?.slug });
   const target = !returnTo
     ? vendorPath
     : returnTo === vendorPath || returnTo.startsWith(`${vendorPath}?`)
       ? returnTo
       : `${vendorPath}?from=${encodeURIComponent(returnTo)}`;
 
-  // `replace`, not push: a saved form should not be reachable by pressing back.
-  redirect(target, RedirectType.replace);
+  return { ok: true, href: target };
 }

@@ -6,6 +6,8 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
 interface ImageUploadProps {
+  /** The chosen photos. Held by the caller, so a restored draft shows its own. */
+  value: File[];
   /** Called whenever the file list changes */
   onChange: (files: File[]) => void;
   /** Max number of images (default: 4) */
@@ -15,29 +17,31 @@ interface ImageUploadProps {
   className?: string;
 }
 
-interface Preview {
-  file: File;
-  url: string;
-}
-
 const DEFAULT_MAX_SIZE = 50 * 1024 * 1024; // 50 MB
 
+/** One photo's preview, holding its object URL only while on screen. */
+function Thumb({ file, alt }: { file: File; alt: string }) {
+  const ref = React.useCallback(
+    (img: HTMLImageElement | null) => {
+      if (!img) return;
+      const url = URL.createObjectURL(file);
+      img.src = url;
+      return () => URL.revokeObjectURL(url);
+    },
+    [file],
+  );
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img ref={ref} alt={alt} className="size-full object-cover" />;
+}
+
 export function ImageUpload({
+  value,
   onChange,
   maxImages = 4,
   maxSizeBytes = DEFAULT_MAX_SIZE,
   className,
 }: ImageUploadProps) {
-  const [previews, setPreviews] = React.useState<Preview[]>([]);
   const inputRef = React.useRef<HTMLInputElement>(null);
-
-  // Revoke object URLs on unmount to avoid memory leaks
-  React.useEffect(() => {
-    return () => {
-      previews.forEach((p) => URL.revokeObjectURL(p.url));
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   function handleFiles(fileList: FileList | null) {
     if (!fileList) return;
@@ -56,45 +60,27 @@ export function ImageUpload({
     }
     if (!valid.length) return;
 
-    setPreviews((prev) => {
-      const room = Math.max(0, maxImages - prev.length);
-      if (valid.length > room) {
-        toast.error(`You can add up to ${maxImages} photos.`);
-      }
-      const accepted = valid.slice(0, room);
-      const combined = [
-        ...prev,
-        ...accepted.map((f) => ({ file: f, url: URL.createObjectURL(f) })),
-      ];
-      onChange(combined.map((p) => p.file));
-      return combined;
-    });
+    const room = Math.max(0, maxImages - value.length);
+    if (valid.length > room) {
+      toast.error(`You can add up to ${maxImages} photos.`);
+    }
+    onChange([...value, ...valid.slice(0, room)]);
   }
 
   function removeImage(idx: number) {
-    setPreviews((prev) => {
-      URL.revokeObjectURL(prev[idx].url);
-      const next = prev.filter((_, i) => i !== idx);
-      onChange(next.map((p) => p.file));
-      return next;
-    });
+    onChange(value.filter((_, i) => i !== idx));
   }
 
-  const canAdd = previews.length < maxImages;
+  const canAdd = value.length < maxImages;
 
   return (
     <div className={cn("space-y-2", className)}>
       {/* Thumbnails row */}
-      {previews.length > 0 && (
+      {value.length > 0 && (
         <div className="flex flex-wrap gap-2">
-          {previews.map((p, idx) => (
-            <div key={p.url} className="group relative size-20 shrink-0 overflow-hidden rounded-lg border border-border">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={p.url}
-                alt={`Upload preview ${idx + 1}`}
-                className="size-full object-cover"
-              />
+          {value.map((file, idx) => (
+            <div key={idx} className="group relative size-20 shrink-0 overflow-hidden rounded-lg border border-border">
+              <Thumb file={file} alt={`Upload preview ${idx + 1}`} />
               <button
                 type="button"
                 aria-label={`Remove image ${idx + 1}`}
@@ -121,7 +107,7 @@ export function ImageUpload({
       )}
 
       {/* Initial drop zone (shown when no images yet) */}
-      {previews.length === 0 && (
+      {value.length === 0 && (
         <button
           type="button"
           onClick={() => inputRef.current?.click()}
@@ -149,9 +135,9 @@ export function ImageUpload({
         }}
       />
 
-      {previews.length > 0 && (
+      {value.length > 0 && (
         <p className="text-xs text-muted-foreground">
-          {previews.length}/{maxImages} photo{previews.length !== 1 ? "s" : ""} selected
+          {value.length}/{maxImages} photo{value.length !== 1 ? "s" : ""} selected
         </p>
       )}
     </div>

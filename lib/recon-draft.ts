@@ -16,6 +16,8 @@
 const DB_NAME = "wedding-recon";
 const STORE = "drafts";
 const DRAFT_KEY = "pending-recon";
+/** The form as it stands, saved while they type. See `SavedProgress`. */
+const PROGRESS_KEY = "recon-in-progress";
 
 export const RESUME_FLAG_KEY = "wr:recon-resume";
 /** Drafts older than this are treated as abandoned and ignored on resume. */
@@ -44,17 +46,32 @@ function openDB(): Promise<IDBDatabase> {
   });
 }
 
-export async function saveReconDraft(
-  draft: Omit<ReconDraft, "savedAt">,
-): Promise<void> {
-  // Stamp here (not in the component) so callers don't invoke Date.now() in
-  // render scope, and so a re-save always refreshes the TTL window.
-  const record: ReconDraft = { ...draft, savedAt: Date.now() };
+/**
+ * An unfinished Add recon form, saved on this device as it is filled in, so
+ * leaving (another tab, a refresh, iOS dropping the app) loses nothing. Unlike
+ * `ReconDraft` it is never published by itself. There is ONE at a time (Kiara,
+ * 2026-12-29): starting on another vendor offers this one or a new one.
+ */
+export interface SavedProgress {
+  /** Ties this to the history entries of the form that wrote it. */
+  sessionId: string;
+  /** Who was signed in; null for a guest. Another account never sees it. */
+  userId: string | null;
+  step: string;
+  /** The vendor came with the link, so the form has no vendor step. */
+  vendorPreset: boolean;
+  values: Record<string, unknown>;
+  vendorState: Record<string, unknown>;
+  images: File[];
+  savedAt: number;
+}
+
+async function putRecord(key: string, record: unknown): Promise<void> {
   const db = await openDB();
   try {
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE, "readwrite");
-      tx.objectStore(STORE).put(record, DRAFT_KEY);
+      tx.objectStore(STORE).put(record, key);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
@@ -63,13 +80,13 @@ export async function saveReconDraft(
   }
 }
 
-export async function loadReconDraft(): Promise<ReconDraft | null> {
+async function getRecord<T extends { savedAt: number }>(key: string): Promise<T | null> {
   const db = await openDB();
   try {
-    return await new Promise<ReconDraft | null>((resolve, reject) => {
+    return await new Promise<T | null>((resolve, reject) => {
       const tx = db.transaction(STORE, "readonly");
-      const req = tx.objectStore(STORE).get(DRAFT_KEY);
-      req.onsuccess = () => resolve((req.result as ReconDraft) ?? null);
+      const req = tx.objectStore(STORE).get(key);
+      req.onsuccess = () => resolve((req.result as T) ?? null);
       req.onerror = () => reject(req.error);
     });
   } finally {
@@ -77,12 +94,12 @@ export async function loadReconDraft(): Promise<ReconDraft | null> {
   }
 }
 
-export async function clearReconDraft(): Promise<void> {
+async function deleteRecord(key: string): Promise<void> {
   const db = await openDB();
   try {
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE, "readwrite");
-      tx.objectStore(STORE).delete(DRAFT_KEY);
+      tx.objectStore(STORE).delete(key);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
@@ -90,6 +107,29 @@ export async function clearReconDraft(): Promise<void> {
     db.close();
   }
 }
+
+const fresh = <T extends { savedAt: number }>(record: T | null) =>
+  record && Date.now() - record.savedAt <= DRAFT_TTL_MS ? record : null;
+
+// Stamped here (not in the component) so callers don't invoke Date.now() in
+// render scope, and so a re-save always refreshes the TTL window.
+export const saveReconDraft = (draft: Omit<ReconDraft, "savedAt">) =>
+  putRecord(DRAFT_KEY, { ...draft, savedAt: Date.now() });
+
+/** The guest draft awaiting sign-in, or null when absent or expired. */
+export const loadReconDraft = async () =>
+  fresh(await getRecord<ReconDraft>(DRAFT_KEY));
+
+export const clearReconDraft = () => deleteRecord(DRAFT_KEY);
+
+export const saveProgress = (progress: Omit<SavedProgress, "savedAt">) =>
+  putRecord(PROGRESS_KEY, { ...progress, savedAt: Date.now() });
+
+/** The unfinished form on this device, or null when absent or expired. */
+export const loadProgress = async () =>
+  fresh(await getRecord<SavedProgress>(PROGRESS_KEY));
+
+export const clearProgress = () => deleteRecord(PROGRESS_KEY);
 
 export function setResumeFlag(): void {
   try {

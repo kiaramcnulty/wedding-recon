@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Controller, type Control, type FieldErrors } from "react-hook-form";
+import { Controller, useController, type Control, type FieldErrors } from "react-hook-form";
 import { z } from "zod";
 
 import {
@@ -22,7 +22,8 @@ import { Label } from "@/components/ui/label";
  * The recon entry fields, shared by Add Recon (`app/(app)/add/page.tsx`) and
  * Edit Recon (`app/(app)/recon/[id]/edit`). Everything from the vendor-type
  * chips down to the notes box lives here — change a field once and both forms
- * move together.
+ * move together. Edit shows them all at once (`ReconFormFields`); Add asks them
+ * a step at a time, one exported group per step.
  *
  * Deliberately NOT included: the vendor picker and the photo uploader. Add
  * resolves a vendor (search / Places / manual) while Edit locks it, and photos
@@ -49,28 +50,26 @@ export const reconFormSchema = z.object({
 
 export type ReconFormValues = z.infer<typeof reconFormSchema>;
 
-interface ReconFormFieldsProps {
-  control: Control<ReconFormValues>;
-  errors: FieldErrors<ReconFormValues>;
+type FormControl = Control<ReconFormValues>;
+type FormErrors = FieldErrors<ReconFormValues>;
+
+/** The marker the /start questions use beside a skippable one. */
+export function Optional() {
+  return <span className="font-normal text-muted-foreground">(optional)</span>;
+}
+
+interface VendorTypeFieldProps {
+  control: FormControl;
+  errors: FormErrors;
   /**
    * Render the vendor type as a read-only chip instead of the picker. True
    * whenever the vendor is already resolved — its type is canonical vendor
    * data, not something this form gets to set. Always true when editing.
    */
   lockVendorType: boolean;
-  /** Current vendor type value (watched), gating the service-region field. */
-  vendorType: VendorType | undefined;
-  /** Newest selectable year in the "collected at" dropdown. */
-  currentYear: number;
 }
 
-export function ReconFormFields({
-  control,
-  errors,
-  lockVendorType,
-  vendorType,
-  currentYear,
-}: ReconFormFieldsProps) {
+export function VendorTypeField({ control, errors, lockVendorType }: VendorTypeFieldProps) {
   return (
     <>
       {/* ── Type of vendor chips ────────────────────────────────────── */}
@@ -149,7 +148,34 @@ export function ReconFormFields({
           <p className="text-xs text-destructive">{errors.vendorType.message}</p>
         )}
       </section>
+    </>
+  );
+}
 
+interface ReconDetailFieldsProps {
+  control: FormControl;
+  errors: FormErrors;
+  /** Newest selectable month in the "collected at" dropdowns. */
+  currentMonth: number;
+  currentYear: number;
+}
+
+/** How and when the recon was gathered. */
+export function ReconDetailFields({
+  control,
+  errors,
+  currentMonth,
+  currentYear,
+}: ReconDetailFieldsProps) {
+  const { field: month } = useController({ control, name: "collectedMonth" });
+  const { field: year } = useController({ control, name: "collectedYear" });
+  // Recon cannot have been collected in a month that has not happened. An entry
+  // already saved with one keeps it as an option, so the box is not blank.
+  const lastMonth =
+    year.value === currentYear ? Math.max(currentMonth, month.value) : 12;
+
+  return (
+    <>
       {/* ── Type of recon segmented control ──────────────────────────── */}
       <section className="space-y-2">
         <Label>Type of recon</Label>
@@ -196,53 +222,57 @@ export function ReconFormFields({
         <Label>Recon collected at</Label>
         <div className="flex gap-2">
           {/* Month dropdown */}
-          <Controller
-            control={control}
-            name="collectedMonth"
-            render={({ field }) => (
               <select
-                value={field.value}
-                onChange={(e) => field.onChange(Number(e.target.value))}
-                onBlur={field.onBlur}
+                aria-label="Month"
+                value={month.value}
+                onChange={(e) => month.onChange(Number(e.target.value))}
+                onBlur={month.onBlur}
                 className="flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
               >
-                {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((month) => (
-                  <option key={month} value={month}>
-                    {new Date(2000, month - 1).toLocaleString("default", {
+                {Array.from({ length: lastMonth }, (_, i) => i + 1).map((m) => (
+                  <option key={m} value={m}>
+                    {new Date(2000, m - 1).toLocaleString("default", {
                       month: "long",
                     })}
                   </option>
                 ))}
               </select>
-            )}
-          />
           {/* Year dropdown */}
-          <Controller
-            control={control}
-            name="collectedYear"
-            render={({ field }) => (
               <select
-                value={field.value}
-                onChange={(e) => field.onChange(Number(e.target.value))}
-                onBlur={field.onBlur}
+                aria-label="Year"
+                value={year.value}
+                onChange={(e) => {
+                  const next = Number(e.target.value);
+                  year.onChange(next);
+                  if (next === currentYear && month.value > currentMonth) {
+                    month.onChange(currentMonth);
+                  }
+                }}
+                onBlur={year.onBlur}
                 className="flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
               >
                 {Array.from({ length: currentYear - 2000 + 1 }, (_, i) => 2000 + i)
                   .reverse()
-                  .map((year) => (
-                    <option key={year} value={year}>
-                      {year}
+                  .map((y) => (
+                    <option key={y} value={y}>
+                      {y}
                     </option>
                   ))}
               </select>
-            )}
-          />
         </div>
       </section>
+    </>
+  );
+}
 
+export function ReconPriceFields({ control }: { control: FormControl }) {
+  return (
+    <>
       {/* ── Price quote ───────────────────────────────────────────────── */}
       <section className="space-y-1.5">
-        <Label htmlFor="price-text">Price quote</Label>
+        <Label htmlFor="price-text">
+          Price quote <Optional />
+        </Label>
         <Controller
           control={control}
           name="priceText"
@@ -258,7 +288,9 @@ export function ReconFormFields({
 
       {/* ── Price details ─────────────────────────────────────────────── */}
       <section className="space-y-1.5">
-        <Label htmlFor="price-details">Price details</Label>
+        <Label htmlFor="price-details">
+          Price details <Optional />
+        </Label>
         <Controller
           control={control}
           name="priceDetails"
@@ -272,11 +304,23 @@ export function ReconFormFields({
           )}
         />
       </section>
+    </>
+  );
+}
 
+/** Where a service-area vendor works. Renders nothing for a fixed location. */
+export function ServiceRegionField({ control, vendorType }: {
+  control: FormControl;
+  vendorType: VendorType | undefined;
+}) {
+  return (
+    <>
       {/* ── Service region (service-area vendor types only) ─────────────── */}
       {usesServiceRegion(vendorType) && (
         <section className="space-y-1.5">
-          <Label htmlFor="service-region">Service region</Label>
+          <Label htmlFor="service-region">
+            Service region <Optional />
+          </Label>
           <Controller
             control={control}
             name="serviceRegion"
@@ -290,10 +334,22 @@ export function ReconFormFields({
           />
         </section>
       )}
+    </>
+  );
+}
 
+export function ReconNotesField({
+  control,
+  optional = true,
+}: {
+  control: FormControl;
+  optional?: boolean;
+}) {
+  return (
+    <>
       {/* ── Recon notes ───────────────────────────────────────────────── */}
       <section className="space-y-1.5">
-        <Label htmlFor="notes">Notes</Label>
+        <Label htmlFor="notes">Notes {optional && <Optional />}</Label>
         <Controller
           control={control}
           name="notes"
@@ -307,6 +363,36 @@ export function ReconFormFields({
           )}
         />
       </section>
+    </>
+  );
+}
+
+interface ReconFormFieldsProps extends VendorTypeFieldProps, ReconDetailFieldsProps {
+  /** Current vendor type value (watched), gating the service-region field. */
+  vendorType: VendorType | undefined;
+}
+
+/** Every field in one column, for Edit Recon. */
+export function ReconFormFields({
+  control,
+  errors,
+  lockVendorType,
+  vendorType,
+  currentMonth,
+  currentYear,
+}: ReconFormFieldsProps) {
+  return (
+    <>
+      <VendorTypeField control={control} errors={errors} lockVendorType={lockVendorType} />
+      <ReconDetailFields
+        control={control}
+        errors={errors}
+        currentMonth={currentMonth}
+        currentYear={currentYear}
+      />
+      <ReconPriceFields control={control} />
+      <ServiceRegionField control={control} vendorType={vendorType} />
+      <ReconNotesField control={control} />
     </>
   );
 }
