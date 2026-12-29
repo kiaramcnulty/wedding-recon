@@ -24,7 +24,7 @@ Admin-only revenue and costs: this month, by month, and cumulative. Same gate as
 - **Receipts come from an Apps Script, so the site never holds a Gmail key** (`scripts/receipts-apps-script/`, setup in its README; `lib/economics/receipts.ts`; migration `0055`). The script runs in the owner's Google account, matches a fixed sender list, and returns only service, amount, date, receipt number and message id. **Do not swap it for Gmail OAuth, and do not add subjects or bodies to the reply**: protecting the rest of the inbox is why it exists.
   - **A receipt counts only when an admin counts it**, because an email can be misread or faked. Counting adds a `once` row to `business_costs`. A receipt the ledger already covers (same category, month and amount) is not shown.
   - Same 7-day rule and Refresh button as Stripe. A failed check is recorded too, so a broken script is not retried on every open; the page says it failed.
-  - The Google, Supabase and Cloudflare patterns come from real emails. **Meta, Google Ads, Vercel, Resend, PostHog and Anthropic are guesses** until a real receipt is seen. The live script is a pasted copy: editing the repo file changes nothing until it is pasted and redeployed.
+  - The Google, Supabase, Cloudflare and Meta patterns come from real emails. Meta bills another address, which auto-forwards its receipts; a hand-forwarded one has the wrong sender and is ignored. **Google Ads, Vercel, Resend, PostHog and Anthropic are guesses** until a real receipt is seen. The live script is a pasted copy: editing the repo file changes nothing until it is pasted and redeployed.
   - `scripts/test-receipts.mjs` runs the real `Code.gs` against made-up emails.
 
 ## Vendor Verification -- the paid tier (migrations `0042`-`0048`)
